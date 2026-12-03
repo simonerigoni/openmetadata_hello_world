@@ -65,3 +65,11 @@ def test_python_dash_m_prints_a_sample(capsys: pytest.CaptureFixture[str]) -> No
     assert lines[1].startswith("Customer(customer_id=1,")
     assert lines[2].startswith("Product(product_id=1,")
     assert lines[3].startswith("Order(order_id=1,")
+
+
+def test_orders_cover_the_first_and_the_last_day() -> None:
+    """With the default 500 orders every day of the month has orders, the last one too."""
+    order_dates = {order.order_date for order in make_shop().orders}
+    days = (config.LAST_ORDER_DATE - config.FIRST_ORDER_DATE).days + 1
+    assert len(order_dates) == days
+    assert max(order_dates) == config.LAST_ORDER_DATE

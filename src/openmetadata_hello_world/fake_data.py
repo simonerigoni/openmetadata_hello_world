@@ -2,7 +2,7 @@
 #
 # python -m openmetadata_hello_world.fake_data
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import NamedTuple
 
@@ -95,6 +95,8 @@ def make_products(fake: Faker, count: int) -> list[Product]:
 def make_orders(
     fake: Faker, count: int, customers: list[Customer], products: list[Product]
 ) -> list[Order]:
+    # Faker's date_between never picks the last day, so pick a day number of the month instead
+    days = (config.LAST_ORDER_DATE - config.FIRST_ORDER_DATE).days + 1
     orders = []
     for order_id in range(1, count + 1):
         customer = fake.random_element(customers)
@@ -107,7 +109,7 @@ def make_orders(
                 product_id=product.product_id,
                 quantity=quantity,
                 amount=quantity * product.price,
-                order_date=fake.date_between(config.FIRST_ORDER_DATE, config.LAST_ORDER_DATE),
+                order_date=config.FIRST_ORDER_DATE + timedelta(days=fake.random_int(0, days - 1)),
             )
         )
     return orders
