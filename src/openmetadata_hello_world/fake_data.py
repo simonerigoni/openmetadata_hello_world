@@ -130,7 +130,9 @@ def make_shop(
 
 if __name__ == "__main__":
     shop = make_shop()
-    print(f"{len(shop.customers)} customers, {len(shop.products)} products, {len(shop.orders)} orders")
+    print(
+        f"{len(shop.customers)} customers, {len(shop.products)} products, {len(shop.orders)} orders"
+    )
     print(shop.customers[0])
     print(shop.products[0])
     print(shop.orders[0])
