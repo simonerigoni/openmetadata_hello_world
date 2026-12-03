@@ -1,0 +1,26 @@
+# Files, directories or patterns that should be excluded from Git tracking
+
+# Temp stuff
+temp/
+
+# Local settings, copy .env.example to .env
+.env
+
+# Virtual enviroment
+.venv/
+
+# Python compiled files
+__pycache__/
+*.pyc
+
+# Data of the OpenMetadata Postgres, created by docker compose
+docker/openmetadata/docker-volume/
+
+# Pytest cache
+.pytest_cache/
+
+# Ruff cache
+.ruff_cache/
+
+# pytest-cov stuff
+.coverage
