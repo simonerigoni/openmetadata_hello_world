@@ -7,33 +7,28 @@ from decimal import Decimal
 import pytest
 
 from openmetadata_hello_world import config
-from openmetadata_hello_world.fake_data import COUNTRIES, make_shop
+from openmetadata_hello_world.fake_data import COUNTRIES, Shop, make_shop
 
 
-@pytest.fixture(scope="module")
-def shop():
-    return make_shop(seed=7, customers=10, products=5, orders=40)
-
-
-def test_sizes(shop) -> None:
+def test_sizes(shop: Shop) -> None:
     assert (len(shop.customers), len(shop.products), len(shop.orders)) == (10, 5, 40)
 
 
-def test_same_seed_gives_same_data(shop) -> None:
+def test_same_seed_gives_same_data(shop: Shop) -> None:
     assert make_shop(seed=7, customers=10, products=5, orders=40) == shop
 
 
-def test_other_seed_gives_other_data(shop) -> None:
+def test_other_seed_gives_other_data(shop: Shop) -> None:
     assert make_shop(seed=8, customers=10, products=5, orders=40) != shop
 
 
-def test_ids_start_at_one_and_are_unique(shop) -> None:
+def test_ids_start_at_one_and_are_unique(shop: Shop) -> None:
     assert [c.customer_id for c in shop.customers] == list(range(1, 11))
     assert [p.product_id for p in shop.products] == list(range(1, 6))
     assert [o.order_id for o in shop.orders] == list(range(1, 41))
 
 
-def test_customers_look_real(shop) -> None:
+def test_customers_look_real(shop: Shop) -> None:
     emails = [c.email for c in shop.customers]
     assert len(set(emails)) == len(emails)
     for customer in shop.customers:
@@ -44,14 +39,14 @@ def test_customers_look_real(shop) -> None:
         assert customer.signup_date < config.FIRST_ORDER_DATE
 
 
-def test_products_have_a_positive_price(shop) -> None:
+def test_products_have_a_positive_price(shop: Shop) -> None:
     for product in shop.products:
         assert product.name and product.category
         assert product.price > 0
         assert product.price == product.price.quantize(Decimal("0.01"))
 
 
-def test_orders_point_to_existing_rows_and_amount_is_quantity_times_price(shop) -> None:
+def test_orders_point_to_existing_rows_and_amount_is_quantity_times_price(shop: Shop) -> None:
     prices = {p.product_id: p.price for p in shop.products}
     customer_ids = {c.customer_id for c in shop.customers}
     for order in shop.orders:
