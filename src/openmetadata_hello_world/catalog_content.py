@@ -11,9 +11,12 @@ from openmetadata_hello_world import config
 SHOP_SERVICE = "shop_postgres"
 ANALYTICS_SERVICE = "analytics_mysql"
 
-# Fully qualified names (FQN) are service.database.schema.table. The tables of the shop are in the
-# public schema. MySQL has no databases above the schemas, so OpenMetadata calls it "default".
-SHOP_SCHEMA = f"{SHOP_SERVICE}.{config.SHOP_DB_NAME}.public"
+# The schema of the shop tables, the default one of Postgres
+SHOP_DB_SCHEMA = "public"
+
+# Fully qualified names (FQN) are service.database.schema.table. MySQL has no databases above the
+# schemas, so OpenMetadata calls its database "default".
+SHOP_SCHEMA = f"{SHOP_SERVICE}.{config.SHOP_DB_NAME}.{SHOP_DB_SCHEMA}"
 ANALYTICS_SCHEMA = f"{ANALYTICS_SERVICE}.default.{config.ANALYTICS_DB_NAME}"
 CUSTOMERS = f"{SHOP_SCHEMA}.customers"
 PRODUCTS = f"{SHOP_SCHEMA}.products"
@@ -125,8 +128,8 @@ LINEAGE = [
     ),
 ]
 
-# Data quality tests, per table. testDefinitionName is one of the tests that come with
-# OpenMetadata, see Observability > Data Quality > Test Definitions... in the UI.
+# Data quality tests, per table. testDefinitionName is one of the test definitions that come with
+# OpenMetadata. The server lists them all at /api/v1/dataQuality/testDefinitions.
 TEST_CASES = {
     CUSTOMERS: [
         {

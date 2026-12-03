@@ -6,7 +6,8 @@
 import base64
 import json
 import urllib.request
-from typing import Any
+from collections.abc import Callable
+from typing import Any, NamedTuple
 
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
@@ -92,26 +93,45 @@ def analytics_connection() -> dict[str, Any]:
     }
 
 
-# (service name, source type, connection) of the two databases
+class Service(NamedTuple):
+    name: str
+    source_type: str
+    connection: Callable[[], dict[str, Any]]
+    # The only schema to ingest, so the system tables like information_schema are left out
+    schema: str
+
+
 SERVICES = [
-    (content.SHOP_SERVICE, "postgres", shop_connection),
-    (content.ANALYTICS_SERVICE, "mysql", analytics_connection),
+    Service(content.SHOP_SERVICE, "postgres", shop_connection, content.SHOP_DB_SCHEMA),
+    Service(content.ANALYTICS_SERVICE, "mysql", analytics_connection, config.ANALYTICS_DB_NAME),
 ]
 
 
 def ingestion_config(
-    service_name: str, source_type: str, connection: dict[str, Any], url: str, token: str
+    service_name: str,
+    source_type: str,
+    connection: dict[str, Any],
+    schema: str,
+    url: str,
+    token: str,
 ) -> dict[str, Any]:
     """The config of a metadata ingestion, the same as the YAML of `metadata ingest`.
 
-    It creates the database service if it does not exist yet and reads its tables and columns.
+    It creates the database service if it does not exist yet and reads the tables and columns of
+    one schema.
     """
     return {
         "source": {
             "type": source_type,
             "serviceName": service_name,
             "serviceConnection": {"config": connection},
-            "sourceConfig": {"config": {"type": "DatabaseMetadata"}},
+            "sourceConfig": {
+                "config": {
+                    "type": "DatabaseMetadata",
+                    # A regular expression, so ^ and $ keep out schemas that only contain the name
+                    "schemaFilterPattern": {"includes": [f"^{schema}$"]},
+                }
+            },
         },
         "sink": {"type": "metadata-rest", "config": {}},
         "workflowConfig": {"openMetadataServerConfig": server_config(url, token)},
@@ -197,9 +217,11 @@ def run_workflow(workflow_class: Any, workflow_config: dict[str, Any]) -> None:
 
 
 def ingest(url: str, token: str) -> None:
-    for service_name, source_type, connection in SERVICES:
-        print(f"Ingesting {service_name}...")
-        workflow_config = ingestion_config(service_name, source_type, connection(), url, token)
+    for service in SERVICES:
+        print(f"Ingesting {service.name}...")
+        workflow_config = ingestion_config(
+            service.name, service.source_type, service.connection(), service.schema, url, token
+        )
         run_workflow(metadata_workflow.MetadataWorkflow, workflow_config)
 
 
@@ -262,9 +284,10 @@ def add_lineage(metadata: ometa_api.OpenMetadata) -> None:
 
 def run_data_quality(metadata: ometa_api.OpenMetadata, url: str, token: str) -> dict[str, str]:
     """Run the tests of every table and return the status of each test, like Success or Failed."""
-    connections = {name: connection for name, _, connection in SERVICES}
+    connections = {service.name: service.connection for service in SERVICES}
     results = {}
     for fqn, test_cases in content.TEST_CASES.items():
+        # The service is the first part of the fully qualified name of the table
         service_name = fqn.split(".")[0]
         workflow_config = test_suite_config(
             fqn, service_name, connections[service_name](), test_cases, url, token

@@ -159,9 +159,13 @@ def test_ingestion_config_is_a_valid_workflow_config() -> None:
     from metadata.generated.schema.metadataIngestion.workflow import OpenMetadataWorkflowConfig
 
     workflow_config = catalog.ingestion_config(
-        content.SHOP_SERVICE, "postgres", catalog.shop_connection(), URL, TOKEN
+        content.SHOP_SERVICE, "postgres", catalog.shop_connection(), "public", URL, TOKEN
     )
     assert workflow_config["source"]["serviceName"] == content.SHOP_SERVICE
+    # Only the tables of the project, not the system tables of information_schema
+    assert workflow_config["source"]["sourceConfig"]["config"]["schemaFilterPattern"] == {
+        "includes": ["^public$"]
+    }
     assert workflow_config["sink"] == {"type": "metadata-rest", "config": {}}
     # The SDK's own model accepts it, so the real workflow will too
     OpenMetadataWorkflowConfig.model_validate(workflow_config)
@@ -233,6 +237,8 @@ def test_ingest_runs_one_metadata_workflow_per_database(monkeypatch: pytest.Monk
         ("postgres", content.SHOP_SERVICE),
         ("mysql", content.ANALYTICS_SERVICE),
     ]
+    schemas = [s["sourceConfig"]["config"]["schemaFilterPattern"]["includes"] for s in sources]
+    assert schemas == [["^public$"], [f"^{config.ANALYTICS_DB_NAME}$"]]
 
 
 def test_describe_patches_every_table_and_column(
