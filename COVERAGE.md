@@ -1,0 +1,20 @@
+| Name                                               |    Stmts |     Miss |    Cover |
+|--------------------------------------------------- | -------: | -------: | -------: |
+| src/openmetadata\_hello\_world/\_\_init\_\_.py     |        0 |        0 |     100% |
+| src/openmetadata\_hello\_world/build\_analytics.py |       40 |        0 |     100% |
+| src/openmetadata\_hello\_world/catalog.py          |      116 |        0 |     100% |
+| src/openmetadata\_hello\_world/catalog\_content.py |       29 |        0 |     100% |
+| src/openmetadata\_hello\_world/config.py           |       56 |        0 |     100% |
+| src/openmetadata\_hello\_world/databases.py        |       31 |        0 |     100% |
+| src/openmetadata\_hello\_world/fake\_data.py       |       49 |        0 |     100% |
+| src/openmetadata\_hello\_world/seed.py             |        9 |        0 |     100% |
+| tests/\_\_init\_\_.py                              |        0 |        0 |     100% |
+| tests/conftest.py                                  |       17 |        0 |     100% |
+| tests/test\_build\_analytics.py                    |       43 |        0 |     100% |
+| tests/test\_catalog.py                             |      201 |        0 |     100% |
+| tests/test\_catalog\_content.py                    |       43 |        0 |     100% |
+| tests/test\_config.py                              |       44 |        0 |     100% |
+| tests/test\_databases.py                           |       44 |        0 |     100% |
+| tests/test\_fake\_data.py                          |       49 |        0 |     100% |
+| tests/test\_seed.py                                |       25 |        0 |     100% |
+| **TOTAL**                                          |  **796** |    **0** | **100%** |

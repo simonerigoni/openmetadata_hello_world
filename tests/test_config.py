@@ -64,6 +64,16 @@ def test_process_environment_wins_over_env_file(
     assert os.environ["OPENMETADATA_HELLO_WORLD_TEST"] == "from_process"
 
 
+def test_env_file_is_loaded_only_when_env_is_not_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without ENV the module loads .env. Faked here, so it works the same with and without .env."""
+    loaded = []
+    monkeypatch.delenv("ENV")
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda path, override: loaded.append(path))
+    runpy.run_module("openmetadata_hello_world.config")
+    assert loaded == [config.ROOT / ".env"]
+
+
 def test_ports_are_numbers() -> None:
     assert isinstance(config.SHOP_DB_PORT, int)
     assert isinstance(config.ANALYTICS_DB_PORT, int)
