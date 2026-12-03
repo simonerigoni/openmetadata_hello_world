@@ -1,0 +1,52 @@
+# OpenMetadata and the two databases with fake data. Start everything with `docker compose up -d`.
+# The users and passwords of the databases come from .env, like for the Python code.
+
+include:
+  # The official compose file of OpenMetadata 2.1.1 with Postgres, unchanged: the server on
+  # http://localhost:8585, its Postgres on port 5432, Elasticsearch and the ingestion (Airflow).
+  # To upgrade, copy the docker-compose-postgres.yml of the new release and bump
+  # openmetadata-ingestion in pyproject.toml to the same version.
+  - docker/openmetadata/docker-compose-postgres.yml
+
+services:
+  # The Postgres "shop" database. Port 5433 because the Postgres of OpenMetadata uses 5432.
+  shop-db:
+    container_name: shop_db
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${SHOP_DB_NAME:-shop}
+      POSTGRES_USER: ${SHOP_DB_USER:-shop}
+      POSTGRES_PASSWORD: ${SHOP_DB_PASSWORD:-shop}
+    ports:
+      - "${SHOP_DB_PORT:-5433}:5432"
+    volumes:
+      # Postgres 18 keeps its data in a versioned folder below /var/lib/postgresql
+      - shop-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The MySQL "analytics" database
+  analytics-db:
+    container_name: analytics_db
+    image: mysql:8.4.13
+    environment:
+      MYSQL_DATABASE: ${ANALYTICS_DB_NAME:-analytics}
+      MYSQL_USER: ${ANALYTICS_DB_USER:-analytics}
+      MYSQL_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
+      MYSQL_ROOT_PASSWORD: ${ANALYTICS_DB_ROOT_PASSWORD:-analytics_root}
+    ports:
+      - "${ANALYTICS_DB_PORT:-3306}:3306"
+    volumes:
+      - analytics-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  shop-data:
+  analytics-data:
