@@ -39,8 +39,9 @@ hello_world repositories.
   workflow config, because the server hides them when they are read back.
 - **Owner**: a `Data Team` group team, created by the script, owns every table.
 - **PII**: `first_name`, `last_name`, `email` and `phone` get `PII.Sensitive`.
-- **Lineage**: `orders` and `products` feed `daily_sales`; `customers` and `orders` feed
-  `customer_stats`, with column lineage.
+- **Lineage**: `orders` feeds `daily_sales`; `customers` and `orders` feed `customer_stats`, with
+  column lineage. `products` has no downstream table, because the order amount already includes
+  the price.
 - **Data quality tests**: no null `customers.email`, unique `orders.order_id`, positive
   `orders.amount` (at least 0.01).
 

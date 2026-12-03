@@ -49,6 +49,10 @@ testpaths = ["tests"]
 filterwarnings = [
     # SQLite stores the prices as floats, the real databases use DECIMAL
     "ignore:Dialect sqlite\\+pysqlite does \\*not\\* support Decimal objects natively:sqlalchemy.exc.SAWarning",
+    # The OpenMetadata SDK still has some Pydantic models in the old v1 style
+    "ignore::pydantic.warnings.PydanticDeprecatedSince20",
+    # A model of the OpenMetadata SDK has a field called schema
+    "ignore:Field name \"schema\" in \"PostgresStoredProcedure\":UserWarning",
     # The tests run the modules with `python -m` (runpy) after importing them
     "ignore:.*found in sys.modules:RuntimeWarning",
 ]

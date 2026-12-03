@@ -1,0 +1,309 @@
+# Catalog the two databases in OpenMetadata: ingest them, describe them, tag the personal data,
+# give them an owner, draw the lineage and run the data quality tests
+#
+# python -m openmetadata_hello_world.catalog
+
+import base64
+import json
+import urllib.request
+from typing import Any
+
+from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
+from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
+from metadata.generated.schema.entity.data.table import Table
+from metadata.generated.schema.entity.services.connections.metadata.openMetadataConnection import (
+    OpenMetadataConnection,
+)
+from metadata.generated.schema.entity.teams.team import TeamType
+from metadata.generated.schema.tests.testCase import TestCase
+from metadata.generated.schema.type.basic import (
+    EntityName,
+    FullyQualifiedEntityName,
+    Markdown,
+    Uuid,
+)
+from metadata.generated.schema.type.entityLineage import (
+    ColumnLineage,
+    EntitiesEdge,
+    LineageDetails,
+)
+from metadata.generated.schema.type.entityReference import EntityReference
+from metadata.generated.schema.type.entityReferenceList import EntityReferenceList
+from metadata.generated.schema.type.tagLabel import LabelType, State, TagFQN, TagLabel, TagSource
+from metadata.ingestion.models.table_metadata import ColumnDescription, ColumnTag
+
+# The client and the workflows are used through their modules, so the tests can replace them
+from metadata.ingestion.ometa import ometa_api
+from metadata.workflow import data_quality
+from metadata.workflow import metadata as metadata_workflow
+
+from openmetadata_hello_world import catalog_content as content
+from openmetadata_hello_world import config
+
+# Login
+
+
+def login_request(url: str, email: str, password: str) -> urllib.request.Request:
+    """The request of the login page of the UI. It sends the password in base64."""
+    body = {"email": email, "password": base64.b64encode(password.encode()).decode()}
+    return urllib.request.Request(
+        f"{url}/api/v1/users/login",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+
+
+def login(url: str, email: str, password: str) -> str:
+    """Log in like the UI does and return the access token, which the SDK uses as JWT token."""
+    with urllib.request.urlopen(login_request(url, email, password), timeout=30) as response:
+        return json.load(response)["accessToken"]
+
+
+# Pure builders of the workflow configs and of the SDK requests
+
+
+def server_config(url: str, token: str) -> dict[str, Any]:
+    return {
+        "hostPort": f"{url}/api",
+        "authProvider": "openmetadata",
+        "securityConfig": {"jwtToken": token},
+    }
+
+
+def shop_connection() -> dict[str, Any]:
+    return {
+        "type": "Postgres",
+        "username": config.SHOP_DB_USER,
+        "authType": {"password": config.SHOP_DB_PASSWORD},
+        "hostPort": f"{config.SHOP_DB_HOST}:{config.SHOP_DB_PORT}",
+        "database": config.SHOP_DB_NAME,
+    }
+
+
+def analytics_connection() -> dict[str, Any]:
+    return {
+        "type": "Mysql",
+        "username": config.ANALYTICS_DB_USER,
+        "authType": {"password": config.ANALYTICS_DB_PASSWORD},
+        "hostPort": f"{config.ANALYTICS_DB_HOST}:{config.ANALYTICS_DB_PORT}",
+        # Read only this schema, not the system schemas of MySQL
+        "databaseSchema": config.ANALYTICS_DB_NAME,
+    }
+
+
+# (service name, source type, connection) of the two databases
+SERVICES = [
+    (content.SHOP_SERVICE, "postgres", shop_connection),
+    (content.ANALYTICS_SERVICE, "mysql", analytics_connection),
+]
+
+
+def ingestion_config(
+    service_name: str, source_type: str, connection: dict[str, Any], url: str, token: str
+) -> dict[str, Any]:
+    """The config of a metadata ingestion, the same as the YAML of `metadata ingest`.
+
+    It creates the database service if it does not exist yet and reads its tables and columns.
+    """
+    return {
+        "source": {
+            "type": source_type,
+            "serviceName": service_name,
+            "serviceConnection": {"config": connection},
+            "sourceConfig": {"config": {"type": "DatabaseMetadata"}},
+        },
+        "sink": {"type": "metadata-rest", "config": {}},
+        "workflowConfig": {"openMetadataServerConfig": server_config(url, token)},
+    }
+
+
+def test_suite_config(
+    table_fqn: str,
+    service_name: str,
+    connection: dict[str, Any],
+    test_cases: list[dict[str, Any]],
+    url: str,
+    token: str,
+) -> dict[str, Any]:
+    """The config of a data quality run on one table: it creates the test cases and runs them."""
+    return {
+        "source": {
+            "type": "testsuite",
+            "serviceName": service_name,
+            "sourceConfig": {
+                "config": {
+                    "type": "TestSuite",
+                    "entityFullyQualifiedName": table_fqn,
+                    # The server hides the stored password, so the run gets it from here
+                    "serviceConnections": [
+                        {"serviceName": service_name, "serviceConnection": {"config": connection}}
+                    ],
+                }
+            },
+        },
+        "processor": {"type": "orm-test-runner", "config": {"testCases": test_cases}},
+        "sink": {"type": "metadata-rest", "config": {}},
+        "workflowConfig": {"openMetadataServerConfig": server_config(url, token)},
+    }
+
+
+def pii_tag_label() -> TagLabel:
+    return TagLabel(
+        tagFQN=TagFQN(content.PII_TAG),
+        source=TagSource.Classification,
+        labelType=LabelType.Manual,
+        state=State.Confirmed,
+    )
+
+
+def lineage_request(
+    edge: content.LineageEdge, source_id: Uuid, target_id: Uuid
+) -> AddLineageRequest:
+    columns = [
+        ColumnLineage(
+            fromColumns=[
+                FullyQualifiedEntityName(f"{edge.source}.{column}") for column in source_columns
+            ],
+            toColumn=FullyQualifiedEntityName(f"{edge.target}.{target_column}"),
+        )
+        for target_column, source_columns in edge.columns.items()
+    ]
+    return AddLineageRequest(
+        edge=EntitiesEdge(
+            fromEntity=EntityReference(id=source_id, type="table"),
+            toEntity=EntityReference(id=target_id, type="table"),
+            lineageDetails=LineageDetails(
+                columnsLineage=columns, description=content.LINEAGE_DESCRIPTION
+            ),
+        )
+    )
+
+
+def test_case_fqn(table_fqn: str, test_case: dict[str, Any]) -> str:
+    """Column test cases are named table.column.test_name in OpenMetadata."""
+    return f"{table_fqn}.{test_case['columnName']}.{test_case['name']}"
+
+
+# Steps
+
+
+def run_workflow(workflow_class: Any, workflow_config: dict[str, Any]) -> None:
+    """Run a workflow of the SDK and raise if it failed, like the `metadata` CLI does."""
+    workflow = workflow_class.create(workflow_config)
+    workflow.execute()
+    workflow.raise_from_status()
+    workflow.stop()
+
+
+def ingest(url: str, token: str) -> None:
+    for service_name, source_type, connection in SERVICES:
+        print(f"Ingesting {service_name}...")
+        workflow_config = ingestion_config(service_name, source_type, connection(), url, token)
+        run_workflow(metadata_workflow.MetadataWorkflow, workflow_config)
+
+
+def client(url: str, token: str) -> ometa_api.OpenMetadata:
+    return ometa_api.OpenMetadata(OpenMetadataConnection.model_validate(server_config(url, token)))
+
+
+def get_table(metadata: ometa_api.OpenMetadata, fqn: str) -> Table:
+    table = metadata.get_by_name(entity=Table, fqn=fqn, fields=["columns"])
+    if table is None:
+        raise LookupError(f"Table {fqn} is not in OpenMetadata. Run the ingestion first.")
+    return table
+
+
+def describe(metadata: ometa_api.OpenMetadata) -> None:
+    # force=True: running the catalog again replaces the descriptions with the ones of the code
+    for fqn, docs in content.TABLE_DOCS.items():
+        table = get_table(metadata, fqn)
+        metadata.patch_description(
+            entity=Table, source=table, description=docs.description, force=True
+        )
+        column_descriptions = [
+            ColumnDescription(column_fqn=f"{fqn}.{column}", description=Markdown(description))
+            for column, description in docs.columns.items()
+        ]
+        metadata.patch_column_descriptions(
+            table=table, column_descriptions=column_descriptions, force=True
+        )
+
+
+def tag_pii(metadata: ometa_api.OpenMetadata) -> None:
+    for fqn, columns in content.PII_COLUMNS.items():
+        column_tags = [
+            ColumnTag(column_fqn=f"{fqn}.{column}", tag_label=pii_tag_label()) for column in columns
+        ]
+        metadata.patch_column_tags(entity=get_table(metadata, fqn), column_tags=column_tags)
+
+
+def set_owner(metadata: ometa_api.OpenMetadata) -> None:
+    team = metadata.create_or_update(
+        CreateTeamRequest(
+            name=EntityName(content.OWNER_TEAM),
+            displayName=content.OWNER_TEAM_DISPLAY_NAME,
+            teamType=TeamType.Group,
+        )
+    )
+    owners = EntityReferenceList(root=[EntityReference(id=team.id, type="team")])
+    for fqn in content.TABLE_DOCS:
+        metadata.patch_owner(
+            entity=Table, source=get_table(metadata, fqn), owners=owners, force=True
+        )
+
+
+def add_lineage(metadata: ometa_api.OpenMetadata) -> None:
+    for edge in content.LINEAGE:
+        source = get_table(metadata, edge.source)
+        target = get_table(metadata, edge.target)
+        metadata.add_lineage(lineage_request(edge, source.id, target.id))
+
+
+def run_data_quality(metadata: ometa_api.OpenMetadata, url: str, token: str) -> dict[str, str]:
+    """Run the tests of every table and return the status of each test, like Success or Failed."""
+    connections = {name: connection for name, _, connection in SERVICES}
+    results = {}
+    for fqn, test_cases in content.TEST_CASES.items():
+        service_name = fqn.split(".")[0]
+        workflow_config = test_suite_config(
+            fqn, service_name, connections[service_name](), test_cases, url, token
+        )
+        run_workflow(data_quality.TestSuiteWorkflow, workflow_config)
+        for test_case in test_cases:
+            result = metadata.get_by_name(
+                entity=TestCase,
+                fqn=test_case_fqn(fqn, test_case),
+                fields=["testCaseResult", "testDefinition", "testSuite"],
+            )
+            status = "No result"
+            if result is not None and result.testCaseResult is not None:
+                status = result.testCaseResult.testCaseStatus.value
+            results[test_case["name"]] = status
+    return results
+
+
+def run(url: str, email: str, password: str) -> dict[str, str]:
+    token = login(url, email, password)
+    print(f"Logged in to {url} as {email}")
+    ingest(url, token)
+    metadata = client(url, token)
+    describe(metadata)
+    print("Added the table and column descriptions")
+    tag_pii(metadata)
+    print(f"Tagged the personal data as {content.PII_TAG}")
+    set_owner(metadata)
+    print(f"Set {content.OWNER_TEAM_DISPLAY_NAME} as owner of every table")
+    add_lineage(metadata)
+    print("Added the lineage from the shop to the analytics tables")
+    return run_data_quality(metadata, url, token)
+
+
+if __name__ == "__main__":
+    results = run(
+        config.OPENMETADATA_URL, config.OPENMETADATA_ADMIN_EMAIL, config.OPENMETADATA_ADMIN_PASSWORD
+    )
+    print("Data quality tests:")
+    for name, status in results.items():
+        print(f"  {name}: {status}")
+    print(f"Open {config.OPENMETADATA_URL} and log in as {config.OPENMETADATA_ADMIN_EMAIL}")

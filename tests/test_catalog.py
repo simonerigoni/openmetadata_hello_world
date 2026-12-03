@@ -1,0 +1,335 @@
+"""Unit tests of the catalog script, with a fake OpenMetadata: no server, no Docker, no network."""
+
+import base64
+import io
+import json
+import runpy
+import uuid
+from types import SimpleNamespace
+from typing import Any, cast
+
+import pytest
+from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
+from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
+
+# Renamed, so pytest does not take it for a class of tests
+from metadata.generated.schema.tests.testCase import TestCase as OmTestCase
+from metadata.generated.schema.type.basic import Uuid
+from metadata.ingestion.ometa.ometa_api import OpenMetadata
+
+from openmetadata_hello_world import catalog, config
+from openmetadata_hello_world import catalog_content as content
+
+URL = "http://om.test:8585"
+TOKEN = "fake-token"
+
+
+class FakeWorkflow:
+    """Records the configs it is created with, in place of MetadataWorkflow and TestSuiteWorkflow."""
+
+    configs: list[dict[str, Any]]
+    steps: list[str]
+
+    @classmethod
+    def create(cls, workflow_config: dict[str, Any]) -> FakeWorkflow:
+        cls.configs.append(workflow_config)
+        return cls()
+
+    def execute(self) -> None:
+        self.steps.append("execute")
+
+    def raise_from_status(self) -> None:
+        self.steps.append("raise_from_status")
+
+    def stop(self) -> None:
+        self.steps.append("stop")
+
+
+def fake_workflow_class() -> type[FakeWorkflow]:
+    """A new class for every test, so the recorded configs do not leak between tests."""
+    return cast(type[FakeWorkflow], type("Workflow", (FakeWorkflow,), {"configs": [], "steps": []}))
+
+
+class FakeOpenMetadata:
+    """Records what the catalog asks OpenMetadata to do. Tables exist unless listed as missing."""
+
+    def __init__(self, missing: tuple[str, ...] = ()) -> None:
+        self.missing = missing
+        self.calls: list[tuple[str, Any]] = []
+        self.team_id = uuid.uuid4()
+
+    def get_by_name(self, entity: type, fqn: str, fields: list[str] | None = None) -> Any:
+        if fqn in self.missing:
+            return None
+        if entity is OmTestCase:
+            status = SimpleNamespace(value="Success")
+            return SimpleNamespace(testCaseResult=SimpleNamespace(testCaseStatus=status))
+        return SimpleNamespace(id=Uuid(uuid.uuid5(uuid.NAMESPACE_URL, fqn)), fullyQualifiedName=fqn)
+
+    def create_or_update(self, data: CreateTeamRequest) -> Any:
+        self.calls.append(("create_or_update", data))
+        return SimpleNamespace(id=self.team_id)
+
+    def patch_description(self, entity: type, source: Any, description: str, force: bool) -> None:
+        self.calls.append(("patch_description", (source.fullyQualifiedName, description, force)))
+
+    def patch_column_descriptions(self, table: Any, column_descriptions: list, force: bool) -> None:
+        self.calls.append(("patch_column_descriptions", (table.fullyQualifiedName, force)))
+        self.calls.extend(("column_description", c) for c in column_descriptions)
+
+    def patch_column_tags(self, entity: Any, column_tags: list) -> None:
+        self.calls.extend(("column_tag", c) for c in column_tags)
+
+    def patch_owner(self, entity: type, source: Any, owners: Any, force: bool) -> None:
+        self.calls.append(("patch_owner", (source.fullyQualifiedName, owners, force)))
+
+    def add_lineage(self, data: AddLineageRequest) -> None:
+        self.calls.append(("add_lineage", data))
+
+    def named(self, name: str) -> list[Any]:
+        return [args for call, args in self.calls if call == name]
+
+
+@pytest.fixture
+def fake_om() -> FakeOpenMetadata:
+    return FakeOpenMetadata()
+
+
+@pytest.fixture
+def om(fake_om: FakeOpenMetadata) -> OpenMetadata:
+    return cast(OpenMetadata, fake_om)
+
+
+# Login
+
+
+def test_login_request_posts_the_email_and_the_base64_password() -> None:
+    request = catalog.login_request(URL, "admin@example.com", "secret")
+    assert request.full_url == f"{URL}/api/v1/users/login"
+    assert request.get_method() == "POST"
+    assert request.get_header("Content-type") == "application/json"
+    body = json.loads(cast(bytes, request.data))
+    assert body == {"email": "admin@example.com", "password": base64.b64encode(b"secret").decode()}
+
+
+def test_login_returns_the_access_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = []
+
+    def fake_urlopen(request, timeout):
+        sent.append((request.full_url, timeout))
+        return io.BytesIO(json.dumps({"accessToken": TOKEN, "tokenType": "Bearer"}).encode())
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    assert catalog.login(URL, "admin@example.com", "secret") == TOKEN
+    assert sent == [(f"{URL}/api/v1/users/login", 30)]
+
+
+# Pure builders
+
+
+def test_server_config_uses_the_token() -> None:
+    assert catalog.server_config(URL, TOKEN) == {
+        "hostPort": f"{URL}/api",
+        "authProvider": "openmetadata",
+        "securityConfig": {"jwtToken": TOKEN},
+    }
+
+
+def test_shop_connection() -> None:
+    assert catalog.shop_connection() == {
+        "type": "Postgres",
+        "username": config.SHOP_DB_USER,
+        "authType": {"password": config.SHOP_DB_PASSWORD},
+        "hostPort": f"{config.SHOP_DB_HOST}:{config.SHOP_DB_PORT}",
+        "database": config.SHOP_DB_NAME,
+    }
+
+
+def test_analytics_connection_reads_only_the_analytics_schema() -> None:
+    assert catalog.analytics_connection() == {
+        "type": "Mysql",
+        "username": config.ANALYTICS_DB_USER,
+        "authType": {"password": config.ANALYTICS_DB_PASSWORD},
+        "hostPort": f"{config.ANALYTICS_DB_HOST}:{config.ANALYTICS_DB_PORT}",
+        "databaseSchema": config.ANALYTICS_DB_NAME,
+    }
+
+
+def test_ingestion_config_is_a_valid_workflow_config() -> None:
+    from metadata.generated.schema.metadataIngestion.workflow import OpenMetadataWorkflowConfig
+
+    workflow_config = catalog.ingestion_config(
+        content.SHOP_SERVICE, "postgres", catalog.shop_connection(), URL, TOKEN
+    )
+    assert workflow_config["source"]["serviceName"] == content.SHOP_SERVICE
+    assert workflow_config["sink"] == {"type": "metadata-rest", "config": {}}
+    # The SDK's own model accepts it, so the real workflow will too
+    OpenMetadataWorkflowConfig.model_validate(workflow_config)
+
+
+def test_test_suite_config_is_a_valid_workflow_config() -> None:
+    from metadata.generated.schema.metadataIngestion.workflow import OpenMetadataWorkflowConfig
+
+    test_cases = content.TEST_CASES[content.ORDERS]
+    workflow_config = catalog.test_suite_config(
+        content.ORDERS, content.SHOP_SERVICE, catalog.shop_connection(), test_cases, URL, TOKEN
+    )
+    source_config = workflow_config["source"]["sourceConfig"]["config"]
+    assert source_config["entityFullyQualifiedName"] == content.ORDERS
+    # The credentials are in the config, because the server hides them when they are read back
+    assert source_config["serviceConnections"][0]["serviceName"] == content.SHOP_SERVICE
+    assert workflow_config["processor"]["config"]["testCases"] == test_cases
+    OpenMetadataWorkflowConfig.model_validate(workflow_config)
+
+
+def test_pii_tag_label() -> None:
+    label = catalog.pii_tag_label()
+    assert label.tagFQN.root == "PII.Sensitive"
+    assert label.source.value == "Classification"
+    assert label.labelType.value == "Manual"
+    assert label.state.value == "Confirmed"
+
+
+def test_lineage_request_links_tables_and_columns() -> None:
+    edge = content.LINEAGE[0]
+    source_id, target_id = Uuid(uuid.uuid4()), Uuid(uuid.uuid4())
+    request = catalog.lineage_request(edge, source_id, target_id)
+    assert request.edge.fromEntity.id == source_id
+    assert request.edge.toEntity.id == target_id
+    assert request.edge.fromEntity.type == request.edge.toEntity.type == "table"
+    details = request.edge.lineageDetails
+    assert details is not None
+    assert details.description == content.LINEAGE_DESCRIPTION
+    columns = details.columnsLineage or []
+    assert columns[0].toColumn is not None
+    assert columns[0].toColumn.root == f"{content.DAILY_SALES}.sales_date"
+    assert [c.root for c in columns[0].fromColumns or []] == [f"{content.ORDERS}.order_date"]
+    assert len(columns) == len(edge.columns)
+
+
+def test_test_case_fqn() -> None:
+    test_case = content.TEST_CASES[content.ORDERS][0]
+    assert catalog.test_case_fqn(content.ORDERS, test_case) == (
+        f"{content.ORDERS}.order_id.orders_order_id_unique"
+    )
+
+
+# Steps, with the fake client and the fake workflows
+
+
+def test_run_workflow_executes_checks_and_stops() -> None:
+    workflow_class = fake_workflow_class()
+    catalog.run_workflow(workflow_class, {"a": 1})
+    assert workflow_class.configs == [{"a": 1}]
+    assert workflow_class.steps == ["execute", "raise_from_status", "stop"]
+
+
+def test_ingest_runs_one_metadata_workflow_per_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    workflow_class = fake_workflow_class()
+    monkeypatch.setattr("metadata.workflow.metadata.MetadataWorkflow", workflow_class)
+    catalog.ingest(URL, TOKEN)
+    sources = [c["source"] for c in workflow_class.configs]
+    assert [(s["type"], s["serviceName"]) for s in sources] == [
+        ("postgres", content.SHOP_SERVICE),
+        ("mysql", content.ANALYTICS_SERVICE),
+    ]
+
+
+def test_describe_patches_every_table_and_column(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.describe(om)
+    descriptions = fake_om.named("patch_description")
+    assert [fqn for fqn, _, _ in descriptions] == list(content.TABLE_DOCS)
+    # force=True, so running the catalog again updates the descriptions
+    assert all(force for _, _, force in descriptions)
+    columns = fake_om.named("column_description")
+    assert len(columns) == sum(len(docs.columns) for docs in content.TABLE_DOCS.values())
+    assert columns[0].column_fqn == f"{content.CUSTOMERS}.customer_id"
+
+
+def test_get_table_fails_clearly_when_a_table_is_missing() -> None:
+    om = cast(OpenMetadata, FakeOpenMetadata(missing=(content.CUSTOMERS,)))
+    with pytest.raises(LookupError, match="Run the ingestion first"):
+        catalog.get_table(om, content.CUSTOMERS)
+
+
+def test_tag_pii_tags_the_personal_columns(fake_om: FakeOpenMetadata, om: OpenMetadata) -> None:
+    catalog.tag_pii(om)
+    tags = fake_om.named("column_tag")
+    assert [t.column_fqn for t in tags] == [
+        f"{content.CUSTOMERS}.{column}" for column in content.PII_COLUMNS[content.CUSTOMERS]
+    ]
+    assert {t.tag_label.tagFQN.root for t in tags} == {"PII.Sensitive"}
+
+
+def test_set_owner_creates_the_team_and_owns_every_table(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.set_owner(om)
+    (team,) = fake_om.named("create_or_update")
+    assert team.name.root == content.OWNER_TEAM
+    assert team.teamType.value == "Group"
+    owners = fake_om.named("patch_owner")
+    assert [fqn for fqn, _, _ in owners] == list(content.TABLE_DOCS)
+    for _, owner_list, force in owners:
+        assert force
+        assert [(o.id.root, o.type) for o in owner_list.root] == [(fake_om.team_id, "team")]
+
+
+def test_add_lineage_adds_every_edge(fake_om: FakeOpenMetadata, om: OpenMetadata) -> None:
+    catalog.add_lineage(om)
+    requests = fake_om.named("add_lineage")
+    assert len(requests) == len(content.LINEAGE)
+    first = requests[0].edge
+    assert first.fromEntity.id.root == uuid.uuid5(uuid.NAMESPACE_URL, content.ORDERS)
+    assert first.toEntity.id.root == uuid.uuid5(uuid.NAMESPACE_URL, content.DAILY_SALES)
+
+
+def test_run_data_quality_runs_one_test_suite_per_table_and_reads_the_results(
+    monkeypatch: pytest.MonkeyPatch, om: OpenMetadata
+) -> None:
+    workflow_class = fake_workflow_class()
+    monkeypatch.setattr("metadata.workflow.data_quality.TestSuiteWorkflow", workflow_class)
+    results = catalog.run_data_quality(om, URL, TOKEN)
+    tables = [c["source"]["sourceConfig"]["config"]["entityFullyQualifiedName"] for c in workflow_class.configs]  # fmt: skip
+    assert tables == list(content.TEST_CASES)
+    assert results == {
+        "customers_email_not_null": "Success",
+        "orders_order_id_unique": "Success",
+        "orders_amount_positive": "Success",
+    }
+
+
+def test_run_data_quality_reports_a_missing_result(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("metadata.workflow.data_quality.TestSuiteWorkflow", fake_workflow_class())
+    missing = catalog.test_case_fqn(content.CUSTOMERS, content.TEST_CASES[content.CUSTOMERS][0])
+    om = cast(OpenMetadata, FakeOpenMetadata(missing=(missing,)))
+    results = catalog.run_data_quality(om, URL, TOKEN)
+    assert results["customers_email_not_null"] == "No result"
+
+
+def test_python_dash_m_runs_every_step(
+    monkeypatch: pytest.MonkeyPatch, fake_om: FakeOpenMetadata, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_urlopen(request, timeout):
+        return io.BytesIO(json.dumps({"accessToken": TOKEN}).encode())
+
+    clients = []
+
+    def fake_client(connection):
+        clients.append(connection)
+        return fake_om
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    monkeypatch.setattr("metadata.workflow.metadata.MetadataWorkflow", fake_workflow_class())
+    monkeypatch.setattr("metadata.workflow.data_quality.TestSuiteWorkflow", fake_workflow_class())
+    monkeypatch.setattr("metadata.ingestion.ometa.ometa_api.OpenMetadata", fake_client)
+    runpy.run_module("openmetadata_hello_world.catalog", run_name="__main__")
+    output = capsys.readouterr().out
+    assert clients[0].hostPort == f"{config.OPENMETADATA_URL}/api"
+    assert fake_om.named("patch_description")
+    assert fake_om.named("add_lineage")
+    assert "orders_amount_positive: Success" in output
+    assert f"Open {config.OPENMETADATA_URL}" in output
+    assert TOKEN not in output

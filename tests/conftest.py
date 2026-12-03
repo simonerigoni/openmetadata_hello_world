@@ -1,5 +1,7 @@
 """Fixtures shared by the tests. None of them needs Docker, a real database or the network."""
 
+from collections.abc import Iterator
+
 import pytest
 from sqlalchemy import Engine, create_engine
 
@@ -13,12 +15,18 @@ def shop() -> Shop:
 
 
 @pytest.fixture
-def shop_engine() -> Engine:
+def shop_engine() -> Iterator[Engine]:
     """An in-memory SQLite database in place of the Postgres shop database."""
-    return create_engine("sqlite://")
+    engine = create_engine("sqlite://")
+    yield engine
+    # Close the connection, so Python does not warn about an unclosed database
+    engine.dispose()
 
 
 @pytest.fixture
-def analytics_engine() -> Engine:
+def analytics_engine() -> Iterator[Engine]:
     """An in-memory SQLite database in place of the MySQL analytics database."""
-    return create_engine("sqlite://")
+    engine = create_engine("sqlite://")
+    yield engine
+    # Close the connection, so Python does not warn about an unclosed database
+    engine.dispose()

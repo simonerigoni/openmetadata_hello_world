@@ -1,0 +1,161 @@
+# What the catalog says about the two databases: descriptions, PII, owner, lineage and tests.
+# Plain data, so it is easy to read and to change. catalog.py sends it to OpenMetadata.
+#
+# python -m openmetadata_hello_world.catalog_content
+
+from typing import NamedTuple
+
+from openmetadata_hello_world import config
+
+# The names of the two database services in OpenMetadata
+SHOP_SERVICE = "shop_postgres"
+ANALYTICS_SERVICE = "analytics_mysql"
+
+# Fully qualified names (FQN) are service.database.schema.table. The tables of the shop are in the
+# public schema. MySQL has no databases above the schemas, so OpenMetadata calls it "default".
+SHOP_SCHEMA = f"{SHOP_SERVICE}.{config.SHOP_DB_NAME}.public"
+ANALYTICS_SCHEMA = f"{ANALYTICS_SERVICE}.default.{config.ANALYTICS_DB_NAME}"
+CUSTOMERS = f"{SHOP_SCHEMA}.customers"
+PRODUCTS = f"{SHOP_SCHEMA}.products"
+ORDERS = f"{SHOP_SCHEMA}.orders"
+DAILY_SALES = f"{ANALYTICS_SCHEMA}.daily_sales"
+CUSTOMER_STATS = f"{ANALYTICS_SCHEMA}.customer_stats"
+
+
+class TableDocs(NamedTuple):
+    description: str
+    columns: dict[str, str]
+
+
+TABLE_DOCS = {
+    CUSTOMERS: TableDocs(
+        "People who signed up to the shop. Fake data made with Faker.",
+        {
+            "customer_id": "Unique id of the customer.",
+            "first_name": "First name.",
+            "last_name": "Last name.",
+            "email": "Email address, always on the reserved example.com domain.",
+            "phone": "Phone number.",
+            "country": "Country the customer lives in.",
+            "signup_date": "Day the customer signed up.",
+        },
+    ),
+    PRODUCTS: TableDocs(
+        "Things the shop sells.",
+        {
+            "product_id": "Unique id of the product.",
+            "name": "Name shown in the shop.",
+            "category": "Kitchen, Office or Outdoor.",
+            "price": "Price of one item in euro.",
+        },
+    ),
+    ORDERS: TableDocs(
+        "One row per order. An order is one product, bought one or more times.",
+        {
+            "order_id": "Unique id of the order.",
+            "customer_id": "Customer who placed the order.",
+            "product_id": "Product that was bought.",
+            "quantity": "Number of items, from 1 to 5.",
+            "amount": "Total paid in euro: quantity times the price of the product.",
+            "order_date": "Day the order was placed.",
+        },
+    ),
+    DAILY_SALES: TableDocs(
+        "Sales of every day, built from the shop orders by build_analytics.",
+        {
+            "sales_date": "Day of the sales.",
+            "orders": "Number of orders placed that day.",
+            "items_sold": "Number of items sold that day.",
+            "revenue": "Total amount of the orders of the day in euro.",
+        },
+    ),
+    CUSTOMER_STATS: TableDocs(
+        "One row per customer with their orders, built by build_analytics.",
+        {
+            "customer_id": "Customer of the shop.",
+            "country": "Country of the customer.",
+            "orders": "Number of orders, 0 for customers who never ordered.",
+            "total_spent": "Total amount of all the orders in euro.",
+            "first_order_date": "Day of the first order, empty without orders.",
+            "last_order_date": "Day of the last order, empty without orders.",
+        },
+    ),
+}
+
+# Personal data. PII.Sensitive comes with OpenMetadata, in the PII classification.
+PII_TAG = "PII.Sensitive"
+PII_COLUMNS = {CUSTOMERS: ["first_name", "last_name", "email", "phone"]}
+
+# Every table gets this team as owner
+OWNER_TEAM = "data_team"
+OWNER_TEAM_DISPLAY_NAME = "Data Team"
+
+
+class LineageEdge(NamedTuple):
+    source: str
+    target: str
+    # Column of the target table: the columns of the source table it is computed from
+    columns: dict[str, list[str]]
+
+
+LINEAGE_DESCRIPTION = "Computed in Python by openmetadata_hello_world.build_analytics"
+LINEAGE = [
+    LineageEdge(
+        ORDERS,
+        DAILY_SALES,
+        {
+            "sales_date": ["order_date"],
+            "orders": ["order_id"],
+            "items_sold": ["quantity"],
+            "revenue": ["amount"],
+        },
+    ),
+    LineageEdge(
+        CUSTOMERS, CUSTOMER_STATS, {"customer_id": ["customer_id"], "country": ["country"]}
+    ),
+    LineageEdge(
+        ORDERS,
+        CUSTOMER_STATS,
+        {
+            "orders": ["order_id"],
+            "total_spent": ["amount"],
+            "first_order_date": ["order_date"],
+            "last_order_date": ["order_date"],
+        },
+    ),
+]
+
+# Data quality tests, per table. testDefinitionName is one of the tests that come with
+# OpenMetadata, see Observability > Data Quality > Test Definitions... in the UI.
+TEST_CASES = {
+    CUSTOMERS: [
+        {
+            "name": "customers_email_not_null",
+            "testDefinitionName": "columnValuesToBeNotNull",
+            "columnName": "email",
+        },
+    ],
+    ORDERS: [
+        {
+            "name": "orders_order_id_unique",
+            "testDefinitionName": "columnValuesToBeUnique",
+            "columnName": "order_id",
+        },
+        {
+            "name": "orders_amount_positive",
+            "testDefinitionName": "columnValuesToBeBetween",
+            "columnName": "amount",
+            # The smallest amount is one cent. maxValue is left out, so there is no upper limit.
+            "parameterValues": [{"name": "minValue", "value": "0.01"}],
+        },
+    ],
+}
+
+if __name__ == "__main__":
+    for fqn, docs in TABLE_DOCS.items():
+        print(f"{fqn}: {docs.description}")
+    for edge in LINEAGE:
+        print(f"{edge.source} -> {edge.target}")
+    for fqn, test_cases in TEST_CASES.items():
+        for test_case in test_cases:
+            print(f"{fqn}: {test_case['name']}")
