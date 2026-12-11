@@ -26,7 +26,7 @@ Overview of the status of the tasks of this project.
 - [x] Table and column descriptions, PII tags and an owner
 - [x] Table and column lineage from the shop to the analytics tables
 - [x] Data quality tests as code
-- [x] Local configuration in `.env` and `config.py`
+- [x] Settings as constants in `config.py`, with no `.env` file
 - [x] Screenshots of the OpenMetadata UI
 - [x] Use uv and pre-commit
 - [x] Add CI

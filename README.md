@@ -43,7 +43,6 @@ This project uses Python 3.15, [uv](https://docs.astral.sh/uv/), Docker with Doc
 - `openmetadata-ingestion` 2.1.1.0, the OpenMetadata SDK, with the `postgres` and `mysql` extras. It must have the same version as the server, so it is pinned.
 - `faker` for the fake data.
 - `sqlalchemy` for the tables. It is already a dependency of the SDK, and the same table definitions work on Postgres, on MySQL and on the SQLite of the tests.
-- `python-dotenv` for the local configuration.
 
 It is a Python package with the `src` layout, built with `uv_build`.
 
@@ -61,30 +60,22 @@ All the data is fake. `uv run python -m openmetadata_hello_world.fake_data` prin
 
 The tables are defined in `src/openmetadata_hello_world/databases.py`. The databases live in Docker volumes, so they survive a restart.
 
-## Local configuration
+## Configuration
 
 To set up a local environment and install all dependencies, run `uv sync` from the project folder.
 
-The settings are read by `src/openmetadata_hello_world/config.py` from the environment. Copy `.env.example` to `.env` and adjust it if needed:
+The settings are constants in `src/openmetadata_hello_world/config.py`. None of them is a real secret, so the project needs no `.env` file. To change one, edit `config.py`. The settings are:
 
-```bash
-cp .env.example .env
-```
-
-The `.env` file is required, unless `ENV` is already set in the environment, like in the CI where `ENV=github`. It is ignored by Git. The values already set in the environment win over the ones in the file. Docker Compose reads the same file, so the databases get the users and the passwords that the Python code uses. The settings are:
-
-| Variable | What it is | Default |
+| Constant | What it is | Value |
 | --- | --- | --- |
-| `ENV` | Name of the environment | `local` |
 | `SHOP_DB_HOST`, `SHOP_DB_PORT` | Postgres shop database. Port 5433 because the Postgres of OpenMetadata uses 5432 | `localhost`, `5433` |
 | `SHOP_DB_NAME`, `SHOP_DB_USER`, `SHOP_DB_PASSWORD` | Its database, user and password | `shop`, `shop`, `shop` |
 | `ANALYTICS_DB_HOST`, `ANALYTICS_DB_PORT` | MySQL analytics database | `localhost`, `3306` |
 | `ANALYTICS_DB_NAME`, `ANALYTICS_DB_USER`, `ANALYTICS_DB_PASSWORD` | Its database, user and password | `analytics`, `analytics`, `analytics` |
-| `ANALYTICS_DB_ROOT_PASSWORD` | MySQL root password, only used by Docker Compose | `analytics_root` |
 | `OPENMETADATA_URL` | OpenMetadata server | `http://localhost:8585` |
 | `OPENMETADATA_ADMIN_EMAIL`, `OPENMETADATA_ADMIN_PASSWORD` | Login of the default admin of OpenMetadata | `admin@open-metadata.org`, `admin` |
 
-The passwords are local demo passwords. To see the current settings, run `uv run python -m openmetadata_hello_world.config`. It prints whether each password is set, never its value.
+The passwords are fixed local demo passwords. `docker-compose.yml` has the same values written out for the two databases, so it needs no `.env` either. A test checks that the two files agree. To see the current settings, run `uv run python -m openmetadata_hello_world.config`. It prints whether each password is set, never its value.
 
 Then run the checks with:
 
@@ -109,14 +100,15 @@ It is also possible to run manually the individual tools:
 
 ## Testing
 
-Tests are implemented using `pytest` and coverage is tracked with `pytest-cov`. They need neither Docker, nor a database, nor the network, nor the `.env` file (the CI sets `ENV=github`):
+Tests are implemented using `pytest` and coverage is tracked with `pytest-cov`. They need neither Docker, nor a database, nor the network:
 
 - `tests/test_fake_data.py`: the fake data is the same for the same seed, the ids, emails, prices and amounts make sense and the orders cover the whole month
 - `tests/test_databases.py`: the tables match the fake data, the connection URLs, and that recreating the tables keeps one copy of the rows
 - `tests/test_seed.py` and `tests/test_build_analytics.py`: both jobs run on in-memory SQLite databases. The analytics transforms are pure functions, tested with a handful of orders whose totals are easy to check
 - `tests/test_catalog_content.py`: every description, PII tag, lineage column and test case points to a column that exists
 - `tests/test_catalog.py`: the login request, the workflow configs (validated with the SDK's own models), the tag, owner and lineage requests, and every step against a fake OpenMetadata client and fake workflows
-- `tests/test_config.py`: the mandatory `.env`, that the environment wins over the file, and that the passwords are never printed
+- `tests/test_config.py`: the fixed constants, that the configuration loads without a `.env` file, that a stray `.env` or shell variable does not change the settings, and that the passwords are never printed
+- `tests/test_compose.py`: `docker-compose.yml` uses the same demo names, users, passwords and ports as `config.py`, reads no variables and includes the official OpenMetadata file
 
 Every module also has an `if __name__ == "__main__":` block, which is tested too.
 
@@ -129,7 +121,7 @@ It is also possible to run manually the individual tests:
 
 ## Running the code
 
-OpenMetadata needs about 6 GB of memory for Docker. From the root of the repository (after `cp .env.example .env`):
+OpenMetadata needs about 6 GB of memory for Docker. From the root of the repository:
 
 1. Start OpenMetadata and the two databases. The first time it downloads the images and sets up the OpenMetadata database, which takes a few minutes:
 
