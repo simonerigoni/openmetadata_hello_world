@@ -1,8 +1,8 @@
 """Unit tests of the config module."""
 
-import os
 import runpy
-from pathlib import Path
+import subprocess
+import sys
 
 import pytest
 
@@ -12,7 +12,6 @@ from openmetadata_hello_world import config
 CONSTANTS = [
     "PROJECT_NAME",
     "ROOT",
-    "ENV",
     "SHOP_DB_HOST",
     "SHOP_DB_PORT",
     "SHOP_DB_NAME",
@@ -34,68 +33,66 @@ CONSTANTS = [
 SECRETS = ["SHOP_DB_PASSWORD", "ANALYTICS_DB_PASSWORD", "OPENMETADATA_ADMIN_PASSWORD"]
 
 
-def test_load_local_settings_raises_without_env_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """A missing .env is an error, so a wrong setup is noticed straight away."""
+def test_settings_are_fixed_constants() -> None:
+    """None of the settings is a real secret, so they are plain constants and need no .env."""
+    assert (config.SHOP_DB_HOST, config.SHOP_DB_PORT) == ("localhost", 5433)
+    assert (config.SHOP_DB_NAME, config.SHOP_DB_USER, config.SHOP_DB_PASSWORD) == (
+        "shop",
+        "shop",
+        "shop",
+    )
+    assert (config.ANALYTICS_DB_HOST, config.ANALYTICS_DB_PORT) == ("localhost", 3306)
+    assert (config.ANALYTICS_DB_NAME, config.ANALYTICS_DB_USER, config.ANALYTICS_DB_PASSWORD) == (
+        "analytics",
+        "analytics",
+        "analytics",
+    )
+    assert config.OPENMETADATA_URL == "http://localhost:8585"
+    assert (config.OPENMETADATA_ADMIN_EMAIL, config.OPENMETADATA_ADMIN_PASSWORD) == (
+        "admin@open-metadata.org",
+        "admin",
+    )
+
+
+def test_config_loads_without_a_dotenv_file(tmp_path) -> None:
+    """There is no .env any more: a project folder without one is not an error."""
+    code = (
+        "import sys; from openmetadata_hello_world import config; "
+        "print(hasattr(config, '_load_local_settings'), hasattr(config, 'ENV'), "
+        "'dotenv' in sys.modules)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=tmp_path,
+        env={"PATH": ""},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == "False False False"
+
+
+def test_env_file_does_not_change_the_settings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    """A stray .env or shell variables for the settings are ignored, the constants win."""
+    (tmp_path / ".env").write_text("SHOP_DB_NAME=other\n", encoding="utf-8")
     monkeypatch.setattr(config, "ROOT", tmp_path)
-    with pytest.raises(Exception, match=r"Error: \.env was not found in the project folder"):
-        config._load_local_settings()
-
-
-def test_load_local_settings_loads_env_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    (tmp_path / ".env").write_text("OPENMETADATA_HELLO_WORLD_TEST=from_file\n", encoding="utf-8")
-    monkeypatch.setattr(config, "ROOT", tmp_path)
-    monkeypatch.delenv("OPENMETADATA_HELLO_WORLD_TEST", raising=False)
-    config._load_local_settings()
-    # Remove the variable again, so it does not leak into the other tests
-    assert os.environ.pop("OPENMETADATA_HELLO_WORLD_TEST") == "from_file"
-
-
-def test_process_environment_wins_over_env_file(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    (tmp_path / ".env").write_text("OPENMETADATA_HELLO_WORLD_TEST=from_file\n", encoding="utf-8")
-    monkeypatch.setattr(config, "ROOT", tmp_path)
-    monkeypatch.setenv("OPENMETADATA_HELLO_WORLD_TEST", "from_process")
-    config._load_local_settings()
-    assert os.environ["OPENMETADATA_HELLO_WORLD_TEST"] == "from_process"
-
-
-def test_env_file_is_loaded_only_when_env_is_not_set(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without ENV the module loads .env. Faked here, so it works the same with and without .env."""
-    loaded = []
-    monkeypatch.delenv("ENV")
-    monkeypatch.setattr(Path, "is_file", lambda self: True)
-    monkeypatch.setattr("dotenv.load_dotenv", lambda path, override: loaded.append(path))
-    runpy.run_module("openmetadata_hello_world.config")
-    assert loaded == [config.ROOT / ".env"]
-
-
-def test_ports_are_numbers() -> None:
-    assert isinstance(config.SHOP_DB_PORT, int)
-    assert isinstance(config.ANALYTICS_DB_PORT, int)
+    monkeypatch.setenv("SHOP_DB_NAME", "other")
+    assert runpy.run_module("openmetadata_hello_world.config")["SHOP_DB_NAME"] == "shop"
 
 
 def test_order_dates_are_in_order() -> None:
     assert config.FIRST_ORDER_DATE < config.LAST_ORDER_DATE
 
 
-def test_python_dash_m_prints_constants_and_hides_secrets(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+def test_python_dash_m_prints_constants_and_hides_passwords(
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """python -m openmetadata_hello_world.config prints the settings but not the passwords."""
-    monkeypatch.setenv("SHOP_DB_PASSWORD", "very-secret-shop")
-    monkeypatch.setenv("ANALYTICS_DB_PASSWORD", "very-secret-analytics")
-    monkeypatch.delenv("OPENMETADATA_ADMIN_PASSWORD", raising=False)
     namespace = runpy.run_module("openmetadata_hello_world.config", run_name="__main__")
     output = capsys.readouterr().out
     expected = [f"{name} = {namespace[name]!r}" for name in CONSTANTS] + [
-        "SHOP_DB_PASSWORD is set = True",
-        "ANALYTICS_DB_PASSWORD is set = True",
-        "OPENMETADATA_ADMIN_PASSWORD is set = False",
+        f"{name} is set = {bool(namespace[name])}" for name in SECRETS
     ]
     assert output.splitlines() == expected
-    assert "very-secret" not in output
+    for name in SECRETS:
+        assert f"{name} = " not in output

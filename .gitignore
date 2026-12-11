@@ -3,7 +3,7 @@
 # Temp stuff
 temp/
 
-# Local settings, copy .env.example to .env
+# A stray .env file, ignored so it is never committed by accident
 .env
 
 # Virtual enviroment

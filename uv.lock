@@ -1353,7 +1353,6 @@ source = { editable = "." }
 dependencies = [
     { name = "faker" },
     { name = "openmetadata-ingestion", extra = ["mysql", "postgres"] },
-    { name = "python-dotenv" },
     { name = "sqlalchemy" },
 ]
 
@@ -1369,7 +1368,6 @@ dev = [
 requires-dist = [
     { name = "faker", specifier = ">=40.69.0" },
     { name = "openmetadata-ingestion", extras = ["mysql", "postgres"], specifier = "==2.1.1.0" },
-    { name = "python-dotenv", specifier = ">=1.2.4" },
     { name = "sqlalchemy", specifier = ">=2.0.0,<2.1" },
 ]
 
