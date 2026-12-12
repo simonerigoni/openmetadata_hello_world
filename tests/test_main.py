@@ -13,7 +13,7 @@ from sqlalchemy.exc import OperationalError
 from openmetadata_hello_world import __main__ as entry
 from openmetadata_hello_world import config, databases
 
-COMPOSE_UP = ["docker", "compose", "up", "-d", "--wait", "--wait-timeout", "600"]
+COMPOSE_UP = ["docker", "compose", "up", "-d", "--wait", "--wait-timeout", "1200"]
 
 
 class FakeDocker:
@@ -25,12 +25,14 @@ class FakeDocker:
         self.up = up
         self.commands: list[list[str]] = []
         self.folders: list[Any] = []
+        self.output_hidden: list[bool] = []
 
     def __call__(self, command: list[str], cwd: Any = None, **kwargs: Any):
         if self.missing:
             raise FileNotFoundError(command[0])
         self.commands.append(command)
         self.folders.append(cwd)
+        self.output_hidden.append(kwargs.get("stdout") == subprocess.DEVNULL)
         code = self.up if command[:3] == ["docker", "compose", "up"] else self.info
         return subprocess.CompletedProcess(command, code)
 
@@ -77,7 +79,35 @@ def test_everything_runs_in_order(monkeypatch: pytest.MonkeyPatch, steps: list[s
     assert docker.commands == [["docker", "info"], COMPOSE_UP]
     # Compose runs from the repository root, where docker-compose.yml is
     assert docker.folders == [config.ROOT, config.ROOT]
+    # docker info prints a long report, so its output is hidden. Compose keeps its own output.
+    assert docker.output_hidden == [True, False]
     assert steps == ["seed", "build_analytics", "catalog"]
+
+
+def test_creates_env_before_starting_docker(
+    monkeypatch: pytest.MonkeyPatch, steps: list[str]
+) -> None:
+    """Compose reads .env, so it must exist before docker compose starts."""
+    order: list[str] = []
+    monkeypatch.setattr(entry.config, "ensure_env_file", lambda: order.append("env"))
+    docker = FakeDocker()
+
+    def record(command, cwd=None, **kwargs):
+        order.append(command[1])
+        return docker(command, cwd, **kwargs)
+
+    monkeypatch.setattr(entry.subprocess, "run", record)
+    monkeypatch.setattr(entry.urllib.request, "urlopen", FakeServer())
+    assert entry.main() == 0
+    assert order[0] == "env"
+
+
+def test_docker_running_prints_one_line(
+    monkeypatch: pytest.MonkeyPatch, steps: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    use(monkeypatch, FakeDocker(), FakeServer())
+    entry.main()
+    assert "Docker is running" in capsys.readouterr().out.splitlines()
 
 
 def test_progress_and_the_login_at_the_end(
@@ -86,10 +116,13 @@ def test_progress_and_the_login_at_the_end(
     use(monkeypatch, FakeDocker(), FakeServer())
     entry.main()
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0] == "Starting OpenMetadata and the two databases with Docker Compose..."
+    assert lines[:2] == [
+        "Docker is running",
+        "Starting OpenMetadata and the two databases with Docker Compose...",
+    ]
     assert lines[-1] == (
         f"Done. Open {config.OPENMETADATA_URL} and log in as {config.OPENMETADATA_ADMIN_EMAIL}"
-        f" with the password {config.OPENMETADATA_ADMIN_PASSWORD}"
+        ". The password is OPENMETADATA_ADMIN_PASSWORD in .env"
     )
 
 

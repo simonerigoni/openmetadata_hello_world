@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from typing import Any
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
@@ -17,7 +18,7 @@ from openmetadata_hello_world import build_analytics, catalog, config, databases
 
 # How long `docker compose up -d --wait` waits for the containers to become healthy. The first
 # start also downloads the images, which can take a few minutes.
-COMPOSE_WAIT_SECONDS = 600
+COMPOSE_WAIT_SECONDS = 1200
 # How long to wait for the OpenMetadata server and the databases to answer after that
 READY_TIMEOUT_SECONDS = 300
 READY_POLL_SECONDS = 5
@@ -27,10 +28,16 @@ class StepError(Exception):
     """A step failed. The message is printed as it is, so it should say what to do."""
 
 
-def docker(*arguments: str) -> int:
-    """Run a docker command from the repository root and return its exit code."""
+def docker(*arguments: str, quiet: bool = False) -> int:
+    """Run a docker command from the repository root and return its exit code.
+
+    With quiet=True the output of the command is hidden, for checks whose output is not useful.
+    """
+    output: dict[str, Any] = (
+        {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL} if quiet else {}
+    )
     try:
-        return subprocess.run(["docker", *arguments], cwd=config.ROOT).returncode
+        return subprocess.run(["docker", *arguments], cwd=config.ROOT, **output).returncode
     except FileNotFoundError:
         raise StepError(
             "Docker is not installed, or not on the PATH. Install Docker Desktop and try again."
@@ -39,8 +46,10 @@ def docker(*arguments: str) -> int:
 
 def start_containers() -> bool:
     """Start the containers. Returns False when `docker compose up -d --wait` failed."""
-    if docker("info") != 0:
+    # docker info prints a long report, so only the result is used
+    if docker("info", quiet=True) != 0:
         raise StepError("Docker is not running. Start Docker Desktop and try again.")
+    print("Docker is running")
     print("Starting OpenMetadata and the two databases with Docker Compose...")
     code = docker("compose", "up", "-d", "--wait", "--wait-timeout", str(COMPOSE_WAIT_SECONDS))
     if code != 0:
@@ -95,6 +104,8 @@ def wait_until_ready() -> None:
 
 
 def main() -> int:
+    # Compose reads .env too, so create it before starting the containers
+    config.ensure_env_file()
     try:
         compose_ok = start_containers()
         try:
@@ -116,7 +127,7 @@ def main() -> int:
     catalog.main()
     print(
         f"\nDone. Open {config.OPENMETADATA_URL} and log in as {config.OPENMETADATA_ADMIN_EMAIL}"
-        f" with the password {config.OPENMETADATA_ADMIN_PASSWORD}"
+        ". The password is OPENMETADATA_ADMIN_PASSWORD in .env"
     )
     return 0
 
