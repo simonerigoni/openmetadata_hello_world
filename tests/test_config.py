@@ -1,8 +1,10 @@
 """Unit tests of the config module."""
 
+import os
 import runpy
+import shutil
 import subprocess
-import sys
+from pathlib import Path
 
 import pytest
 
@@ -31,53 +33,104 @@ CONSTANTS = [
 ]
 # Printed only as `X is set = True/False`, never with their value.
 SECRETS = ["SHOP_DB_PASSWORD", "ANALYTICS_DB_PASSWORD", "OPENMETADATA_ADMIN_PASSWORD"]
+# The login info, read from .env
+LOGIN_INFO = [
+    "SHOP_DB_USER",
+    "SHOP_DB_PASSWORD",
+    "ANALYTICS_DB_USER",
+    "ANALYTICS_DB_PASSWORD",
+    "OPENMETADATA_ADMIN_EMAIL",
+    "OPENMETADATA_ADMIN_PASSWORD",
+]
 
 
-def test_settings_are_fixed_constants() -> None:
-    """None of the settings is a real secret, so they are plain constants and need no .env."""
-    assert (config.SHOP_DB_HOST, config.SHOP_DB_PORT) == ("localhost", 5433)
-    assert (config.SHOP_DB_NAME, config.SHOP_DB_USER, config.SHOP_DB_PASSWORD) == (
-        "shop",
-        "shop",
-        "shop",
-    )
-    assert (config.ANALYTICS_DB_HOST, config.ANALYTICS_DB_PORT) == ("localhost", 3306)
-    assert (config.ANALYTICS_DB_NAME, config.ANALYTICS_DB_USER, config.ANALYTICS_DB_PASSWORD) == (
-        "analytics",
-        "analytics",
+@pytest.fixture
+def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """A project folder with .env.example and no .env, and no login info in the environment."""
+    shutil.copy(config.ROOT / ".env.example", tmp_path / ".env.example")
+    monkeypatch.setattr(config, "ROOT", tmp_path)
+    for name in LOGIN_INFO:
+        monkeypatch.delenv(name, raising=False)
+    return tmp_path
+
+
+def test_hosts_ports_and_names_are_constants() -> None:
+    """The settings that are not login info stay constants in config.py."""
+    assert (config.SHOP_DB_HOST, config.SHOP_DB_PORT, config.SHOP_DB_NAME) == ("localhost", 5433, "shop")  # fmt: skip
+    assert (config.ANALYTICS_DB_HOST, config.ANALYTICS_DB_PORT, config.ANALYTICS_DB_NAME) == (
+        "localhost",
+        3306,
         "analytics",
     )
     assert config.OPENMETADATA_URL == "http://localhost:8585"
-    assert (config.OPENMETADATA_ADMIN_EMAIL, config.OPENMETADATA_ADMIN_PASSWORD) == (
-        "admin@open-metadata.org",
-        "admin",
-    )
 
 
-def test_config_loads_without_a_dotenv_file(tmp_path) -> None:
-    """There is no .env any more: a project folder without one is not an error."""
-    code = (
-        "import sys; from openmetadata_hello_world import config; "
-        "print(hasattr(config, '_load_local_settings'), hasattr(config, 'ENV'), "
-        "'dotenv' in sys.modules)"
-    )
-    result = subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=tmp_path,
-        env={"PATH": ""},
+def test_env_example_is_committed_and_env_is_ignored() -> None:
+    tracked = subprocess.run(
+        ["git", "ls-files", ".env", ".env.example"],
+        cwd=config.ROOT,
         capture_output=True,
         text=True,
         check=True,
+    ).stdout.split()
+    assert tracked == [".env.example"]
+    ignored = subprocess.run(
+        ["git", "check-ignore", ".env"], cwd=config.ROOT, capture_output=True, text=True
     )
-    assert result.stdout.strip() == "False False False"
+    assert ignored.returncode == 0
 
 
-def test_env_file_does_not_change_the_settings(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
-    """A stray .env or shell variables for the settings are ignored, the constants win."""
-    (tmp_path / ".env").write_text("SHOP_DB_NAME=other\n", encoding="utf-8")
-    monkeypatch.setattr(config, "ROOT", tmp_path)
-    monkeypatch.setenv("SHOP_DB_NAME", "other")
-    assert runpy.run_module("openmetadata_hello_world.config")["SHOP_DB_NAME"] == "shop"
+def test_missing_env_is_copied_from_the_example(
+    project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Out of the box there is no .env: it is created from .env.example, with one line."""
+    config.ensure_env_file()
+    assert (project / ".env").read_text(encoding="utf-8") == (project / ".env.example").read_text(
+        encoding="utf-8"
+    )
+    assert capsys.readouterr().out.splitlines() == ["Created .env from .env.example"]
+
+
+def test_existing_env_is_kept(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (project / ".env").write_text("SHOP_DB_USER=mine\n", encoding="utf-8")
+    config.ensure_env_file()
+    assert (project / ".env").read_text(encoding="utf-8") == "SHOP_DB_USER=mine\n"
+    assert capsys.readouterr().out == ""
+
+
+def test_login_info_comes_from_the_env_file(project: Path) -> None:
+    (project / ".env").write_text(
+        "SHOP_DB_USER=shop_user\nSHOP_DB_PASSWORD=shop_pw\n"
+        "ANALYTICS_DB_USER=analytics_user\nANALYTICS_DB_PASSWORD=analytics_pw\n"
+        "OPENMETADATA_ADMIN_EMAIL=me@example.com\nOPENMETADATA_ADMIN_PASSWORD=me_pw\n",
+        encoding="utf-8",
+    )
+    config.load_env_file()
+    assert [os.environ[name] for name in LOGIN_INFO] == [
+        "shop_user",
+        "shop_pw",
+        "analytics_user",
+        "analytics_pw",
+        "me@example.com",
+        "me_pw",
+    ]
+    # Loading the module creates no .env, only ensure_env_file does
+    assert (project / ".env").exists()
+
+
+def test_shell_environment_wins_over_the_env_file(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (project / ".env").write_text("SHOP_DB_USER=from_file\n", encoding="utf-8")
+    monkeypatch.setenv("SHOP_DB_USER", "from_shell")
+    config.load_env_file()
+    assert os.environ["SHOP_DB_USER"] == "from_shell"
+
+
+def test_without_env_file_the_login_info_is_empty(project: Path) -> None:
+    config.load_env_file()
+    assert [os.environ.get(name, "") for name in LOGIN_INFO] == [""] * len(LOGIN_INFO)
+    assert not (project / ".env").exists()
 
 
 def test_order_dates_are_in_order() -> None:
@@ -96,3 +149,15 @@ def test_python_dash_m_prints_constants_and_hides_passwords(
     assert output.splitlines() == expected
     for name in SECRETS:
         assert f"{name} = " not in output
+        if namespace[name]:
+            assert namespace[name] not in output.split(f"{name} is set")[1].splitlines()[0]
+
+
+def test_python_dash_m_hides_a_password_that_is_set(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(config, "SHOP_DB_PASSWORD", "very-secret-shop")
+    runpy.run_module("openmetadata_hello_world.config", run_name="__main__")
+    output = capsys.readouterr().out
+    assert "SHOP_DB_PASSWORD is set = True" in output
+    assert "very-secret-shop" not in output

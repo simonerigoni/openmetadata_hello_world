@@ -12,6 +12,7 @@ dependencies = [
     # The SDK must have the same version as the OpenMetadata server in docker/openmetadata
     "openmetadata-ingestion[mysql,postgres]==2.1.1.0",
     # Same range as openmetadata-ingestion
+    "python-dotenv>=1.2.4",
     "sqlalchemy>=2.0.0,<2.1",
 ]
 
