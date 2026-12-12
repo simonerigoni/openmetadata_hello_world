@@ -101,9 +101,13 @@ def build(
     return sales, stats
 
 
-if __name__ == "__main__":
+def main() -> None:
     sales, stats = build(databases.shop_engine(), databases.analytics_engine())
     print(
         f"Built the analytics database: {len(sales)} rows in daily_sales"
         f" and {len(stats)} rows in customer_stats"
     )
+
+
+if __name__ == "__main__":
+    main()

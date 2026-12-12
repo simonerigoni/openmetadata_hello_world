@@ -322,7 +322,7 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     return run_data_quality(metadata, url, token)
 
 
-if __name__ == "__main__":
+def main() -> None:
     results = run(
         config.OPENMETADATA_URL, config.OPENMETADATA_ADMIN_EMAIL, config.OPENMETADATA_ADMIN_PASSWORD
     )
@@ -330,3 +330,7 @@ if __name__ == "__main__":
     for name, status in results.items():
         print(f"  {name}: {status}")
     print(f"Open {config.OPENMETADATA_URL} and log in as {config.OPENMETADATA_ADMIN_EMAIL}")
+
+
+if __name__ == "__main__":
+    main()

@@ -21,10 +21,14 @@ def seed(engine: Engine, shop: Shop) -> None:
     )
 
 
-if __name__ == "__main__":
+def main() -> None:
     shop = make_shop()
     seed(databases.shop_engine(), shop)
     print(
         f"Seeded the shop database: {len(shop.customers)} customers, {len(shop.products)} products"
         f" and {len(shop.orders)} orders"
     )
+
+
+if __name__ == "__main__":
+    main()
