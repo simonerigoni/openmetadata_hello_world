@@ -84,24 +84,6 @@ def test_everything_runs_in_order(monkeypatch: pytest.MonkeyPatch, steps: list[s
     assert steps == ["seed", "build_analytics", "catalog"]
 
 
-def test_creates_env_before_starting_docker(
-    monkeypatch: pytest.MonkeyPatch, steps: list[str]
-) -> None:
-    """Compose reads .env, so it must exist before docker compose starts."""
-    order: list[str] = []
-    monkeypatch.setattr(entry.config, "ensure_env_file", lambda: order.append("env"))
-    docker = FakeDocker()
-
-    def record(command, cwd=None, **kwargs):
-        order.append(command[1])
-        return docker(command, cwd, **kwargs)
-
-    monkeypatch.setattr(entry.subprocess, "run", record)
-    monkeypatch.setattr(entry.urllib.request, "urlopen", FakeServer())
-    assert entry.main() == 0
-    assert order[0] == "env"
-
-
 def test_docker_running_prints_one_line(
     monkeypatch: pytest.MonkeyPatch, steps: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -104,8 +104,6 @@ def wait_until_ready() -> None:
 
 
 def main() -> int:
-    # Compose reads .env too, so create it before starting the containers
-    config.ensure_env_file()
     try:
         compose_ok = start_containers()
         try:

@@ -324,7 +324,9 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
 
 def main() -> None:
     results = run(
-        config.OPENMETADATA_URL, config.OPENMETADATA_ADMIN_EMAIL, config.OPENMETADATA_ADMIN_PASSWORD
+        config.OPENMETADATA_URL,
+        config.OPENMETADATA_ADMIN_EMAIL or "",
+        config.OPENMETADATA_ADMIN_PASSWORD or "",
     )
     print("Data quality tests:")
     for name, status in results.items():

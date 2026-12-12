@@ -14,6 +14,7 @@ from openmetadata_hello_world import config
 CONSTANTS = [
     "PROJECT_NAME",
     "ROOT",
+    "ENV",
     "SHOP_DB_HOST",
     "SHOP_DB_PORT",
     "SHOP_DB_NAME",
@@ -49,6 +50,7 @@ def project(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """A project folder with .env.example and no .env, and no login info in the environment."""
     shutil.copy(config.ROOT / ".env.example", tmp_path / ".env.example")
     monkeypatch.setattr(config, "ROOT", tmp_path)
+    monkeypatch.delenv("ENV", raising=False)
     for name in LOGIN_INFO:
         monkeypatch.delenv(name, raising=False)
     return tmp_path
@@ -80,20 +82,19 @@ def test_env_example_is_committed_and_env_is_ignored() -> None:
     assert ignored.returncode == 0
 
 
-def test_missing_env_is_copied_from_the_example(
-    project: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Out of the box there is no .env: it is created from .env.example, with one line."""
-    config.ensure_env_file()
-    assert (project / ".env").read_text(encoding="utf-8") == (project / ".env.example").read_text(
-        encoding="utf-8"
-    )
-    assert capsys.readouterr().out.splitlines() == ["Created .env from .env.example"]
+def test_missing_env_raises_and_says_to_copy_the_example(project: Path) -> None:
+    """A missing .env is an error that says how to create it."""
+    with pytest.raises(
+        Exception,
+        match=r"Error: \.env was not found in the project folder, copy \.env\.example to \.env",
+    ):
+        config._load_local_settings()
+    assert not (project / ".env").exists()
 
 
 def test_existing_env_is_kept(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (project / ".env").write_text("SHOP_DB_USER=mine\n", encoding="utf-8")
-    config.ensure_env_file()
+    config._load_local_settings()
     assert (project / ".env").read_text(encoding="utf-8") == "SHOP_DB_USER=mine\n"
     assert capsys.readouterr().out == ""
 
@@ -105,7 +106,7 @@ def test_login_info_comes_from_the_env_file(project: Path) -> None:
         "OPENMETADATA_ADMIN_EMAIL=me@example.com\nOPENMETADATA_ADMIN_PASSWORD=me_pw\n",
         encoding="utf-8",
     )
-    config.load_env_file()
+    config._load_local_settings()
     assert [os.environ[name] for name in LOGIN_INFO] == [
         "shop_user",
         "shop_pw",
@@ -114,7 +115,6 @@ def test_login_info_comes_from_the_env_file(project: Path) -> None:
         "me@example.com",
         "me_pw",
     ]
-    # Loading the module creates no .env, only ensure_env_file does
     assert (project / ".env").exists()
 
 
@@ -123,14 +123,24 @@ def test_shell_environment_wins_over_the_env_file(
 ) -> None:
     (project / ".env").write_text("SHOP_DB_USER=from_file\n", encoding="utf-8")
     monkeypatch.setenv("SHOP_DB_USER", "from_shell")
-    config.load_env_file()
+    config._load_local_settings()
     assert os.environ["SHOP_DB_USER"] == "from_shell"
 
 
-def test_without_env_file_the_login_info_is_empty(project: Path) -> None:
-    config.load_env_file()
-    assert [os.environ.get(name, "") for name in LOGIN_INFO] == [""] * len(LOGIN_INFO)
+def test_env_set_skips_the_local_settings(
+    project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """When ENV is set, like ENV=github in CI, .env is not needed and is not read."""
+    monkeypatch.setenv("ENV", "github")
+    namespace = runpy.run_module("openmetadata_hello_world.config")
+    assert namespace["ENV"] == "github"
     assert not (project / ".env").exists()
+    assert [os.environ.get(name) for name in LOGIN_INFO] == [None] * len(LOGIN_INFO)
+    assert capsys.readouterr().out == ""
+
+
+def test_env_constant_is_the_env_variable() -> None:
+    assert config.ENV == os.environ.get("ENV")
 
 
 def test_order_dates_are_in_order() -> None:
@@ -143,9 +153,11 @@ def test_python_dash_m_prints_constants_and_hides_passwords(
     """python -m openmetadata_hello_world.config prints the settings but not the passwords."""
     namespace = runpy.run_module("openmetadata_hello_world.config", run_name="__main__")
     output = capsys.readouterr().out
-    expected = [f"{name} = {namespace[name]!r}" for name in CONSTANTS] + [
-        f"{name} is set = {bool(namespace[name])}" for name in SECRETS
-    ]
+    expected = (
+        ["Config"]
+        + [f"{name} = {namespace[name]!r}" for name in CONSTANTS]
+        + [f"{name} is set = {bool(namespace[name])}" for name in SECRETS]
+    )
     assert output.splitlines() == expected
     for name in SECRETS:
         assert f"{name} = " not in output
@@ -161,3 +173,34 @@ def test_python_dash_m_hides_a_password_that_is_set(
     output = capsys.readouterr().out
     assert "SHOP_DB_PASSWORD is set = True" in output
     assert "very-secret-shop" not in output
+
+
+def test_login_info_falls_back_to_the_demo_values_without_env_file(
+    project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """In CI, ENV=github and no .env: the login info is the demo values, so the tests still work."""
+    for name in LOGIN_INFO:
+        os.environ.pop(name, None)
+    monkeypatch.setenv("ENV", "github")
+    namespace = runpy.run_module("openmetadata_hello_world.config")
+    assert not (project / ".env").exists()
+    assert [namespace[name] for name in LOGIN_INFO] == [
+        "shop",
+        "shop",
+        "analytics",
+        "analytics",
+        "admin@open-metadata.org",
+        "admin",
+    ]
+
+
+def test_module_loads_the_local_settings_when_env_is_not_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without ENV the module loads .env. Faked here, so it works the same with and without .env."""
+    loaded = []
+    monkeypatch.delenv("ENV", raising=False)
+    monkeypatch.setattr(Path, "is_file", lambda self: True)
+    monkeypatch.setattr("dotenv.load_dotenv", lambda path, override: loaded.append(path))
+    runpy.run_module("openmetadata_hello_world.config")
+    assert loaded == [config.ROOT / ".env"]
