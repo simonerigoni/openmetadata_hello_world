@@ -1,11 +1,11 @@
 | Name                                               |    Stmts |     Miss |    Cover |
 |--------------------------------------------------- | -------: | -------: | -------: |
 | src/openmetadata\_hello\_world/\_\_init\_\_.py     |        0 |        0 |     100% |
-| src/openmetadata\_hello\_world/\_\_main\_\_.py     |       74 |        0 |     100% |
+| src/openmetadata\_hello\_world/\_\_main\_\_.py     |       73 |        0 |     100% |
 | src/openmetadata\_hello\_world/build\_analytics.py |       42 |        0 |     100% |
 | src/openmetadata\_hello\_world/catalog.py          |      120 |        0 |     100% |
 | src/openmetadata\_hello\_world/catalog\_content.py |       30 |        0 |     100% |
-| src/openmetadata\_hello\_world/config.py           |       58 |        0 |     100% |
+| src/openmetadata\_hello\_world/config.py           |       59 |        0 |     100% |
 | src/openmetadata\_hello\_world/databases.py        |       31 |        0 |     100% |
 | src/openmetadata\_hello\_world/fake\_data.py       |       49 |        0 |     100% |
 | src/openmetadata\_hello\_world/seed.py             |       11 |        0 |     100% |
@@ -15,9 +15,9 @@
 | tests/test\_catalog.py                             |      204 |        0 |     100% |
 | tests/test\_catalog\_content.py                    |       43 |        0 |     100% |
 | tests/test\_compose.py                             |       48 |        0 |     100% |
-| tests/test\_config.py                              |       66 |        0 |     100% |
+| tests/test\_config.py                              |       86 |        0 |     100% |
 | tests/test\_databases.py                           |       44 |        0 |     100% |
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
-| tests/test\_main.py                                |      134 |        0 |     100% |
+| tests/test\_main.py                                |      123 |        0 |     100% |
 | tests/test\_seed.py                                |       25 |        0 |     100% |
-| **TOTAL**                                          | **1088** |    **0** | **100%** |
+| **TOTAL**                                          | **1097** |    **0** | **100%** |
