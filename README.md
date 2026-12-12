@@ -107,6 +107,7 @@ Tests are implemented using `pytest` and coverage is tracked with `pytest-cov`. 
 - `tests/test_seed.py` and `tests/test_build_analytics.py`: both jobs run on in-memory SQLite databases. The analytics transforms are pure functions, tested with a handful of orders whose totals are easy to check
 - `tests/test_catalog_content.py`: every description, PII tag, lineage column and test case points to a column that exists
 - `tests/test_catalog.py`: the login request, the workflow configs (validated with the SDK's own models), the tag, owner and lineage requests, and every step against a fake OpenMetadata client and fake workflows
+- `tests/test_main.py`: the one command starts Docker Compose from the repository root and runs the three steps in order, waits for the server, and stops with a clear error when Docker is not installed or not running, when Compose fails and nothing answers, or when the server does not answer in time. Docker and HTTP are replaced by fakes
 - `tests/test_config.py`: the fixed constants, that the configuration loads without a `.env` file, that a stray `.env` or shell variable does not change the settings, and that the passwords are never printed
 - `tests/test_compose.py`: `docker-compose.yml` uses the same demo names, users, passwords and ports as `config.py`, reads no variables and includes the official OpenMetadata file
 
@@ -121,9 +122,23 @@ It is also possible to run manually the individual tests:
 
 ## Running the code
 
-OpenMetadata needs about 6 GB of memory for Docker. From the root of the repository:
+OpenMetadata needs about 6 GB of memory for Docker. From the root of the repository, one command does everything:
 
-1. Start OpenMetadata and the two databases. The first time it downloads the images and sets up the OpenMetadata database, which takes a few minutes:
+```bash
+uv run python -m openmetadata_hello_world
+```
+
+It works the same in PowerShell on Windows and in a Linux or macOS shell. It starts OpenMetadata and the two databases with `docker compose up -d --wait`, waits until the server and the databases answer (at most 5 minutes), then runs the seed, the analytics job and the catalog. The first start also downloads the images, which takes a few minutes. At the end it prints where to log in:
+
+```text
+Done. Open http://localhost:8585 and log in as admin@open-metadata.org with the password admin
+```
+
+If Docker is not installed or not running, it stops straight away with a message that says so.
+
+### Or step by step
+
+1. Start OpenMetadata and the two databases:
 
    ```bash
    docker compose up -d
@@ -173,6 +188,7 @@ Other useful commands:
 
 | Command | What it does |
 | --- | --- |
+| `uv run python -m openmetadata_hello_world` | Does everything: starts Docker Compose, then runs the seed, the analytics job and the catalog |
 | `uv run python -m openmetadata_hello_world.config` | Prints the settings, without the passwords |
 | `uv run python -m openmetadata_hello_world.fake_data` | Prints the first fake customer, product and order |
 | `uv run python -m openmetadata_hello_world.databases` | Prints the connection URLs, without the passwords, and the columns of every table |

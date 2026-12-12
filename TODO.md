@@ -30,3 +30,4 @@ Overview of the status of the tasks of this project.
 - [x] Screenshots of the OpenMetadata UI
 - [x] Use uv and pre-commit
 - [x] Add CI
+- [x] One command that does everything
