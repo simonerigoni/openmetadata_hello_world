@@ -42,11 +42,12 @@ This project uses Python 3.15, [uv](https://docs.astral.sh/uv/), Docker with Doc
 
 - `openmetadata-ingestion` 2.1.1.0, the OpenMetadata SDK, with the `postgres` and `mysql` extras. It must have the same version as the server, so it is pinned.
 - `faker` for the fake data.
+- `python-dotenv` for the login info in `.env`.
 - `sqlalchemy` for the tables. It is already a dependency of the SDK, and the same table definitions work on Postgres, on MySQL and on the SQLite of the tests.
 
 It is a Python package with the `src` layout, built with `uv_build`.
 
-The Docker images are pinned in `docker-compose.yml`: OpenMetadata 2.1.1 (server, Postgres, Elasticsearch 9.3.0 and the Airflow ingestion), `postgres:18.7` for the shop and `mysql:8.4.13` for the analytics. The OpenMetadata part is the official [docker-compose-postgres.yml](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.1-release) of the 2.1.1 release, copied unchanged to `docker/openmetadata/` and included by `docker-compose.yml`. To upgrade, copy the file of the new release and bump `openmetadata-ingestion` to the same version.
+The Docker images are pinned in `docker-compose.yml`: OpenMetadata 2.1.1 (server, Postgres, Elasticsearch 9.3.0 and the Airflow ingestion), `postgres:18.7` for the shop and `mysql:8.4.13` for the analytics. The OpenMetadata part is the official [docker-compose-postgres.yml](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.1-release) of the 2.1.1 release, copied to `docker/openmetadata/` and included by `docker-compose.yml`. The only change is that its obsolete top-level `version:` attribute is removed. `docker-compose.yml` also gives the OpenMetadata server a longer healthcheck start period, so it has time to start on slower machines. To upgrade, copy the file of the new release and bump `openmetadata-ingestion` to the same version.
 
 ## Data
 
@@ -64,18 +65,30 @@ The tables are defined in `src/openmetadata_hello_world/databases.py`. The datab
 
 To set up a local environment and install all dependencies, run `uv sync` from the project folder.
 
-The settings are constants in `src/openmetadata_hello_world/config.py`. None of them is a real secret, so the project needs no `.env` file. To change one, edit `config.py`. The settings are:
+The login info is in `.env`, which is ignored by Git. If `.env` is missing, every command of the project copies `.env.example` to `.env` and says so in one line, so nothing has to be done by hand. To change a value, edit `.env`. `docker compose` reads the same file from the project folder, so the databases get the users and the passwords that the Python code uses. Values already set in the shell environment win over the file.
+
+| Variable in `.env` | What it is | Demo value |
+| --- | --- | --- |
+| `SHOP_DB_USER`, `SHOP_DB_PASSWORD` | User and password of the Postgres shop database | `shop`, `shop` |
+| `ANALYTICS_DB_USER`, `ANALYTICS_DB_PASSWORD` | User and password of the MySQL analytics database | `analytics`, `analytics` |
+| `ANALYTICS_DB_ROOT_PASSWORD` | MySQL root password, only used by Docker Compose | `analytics_root` |
+| `OPENMETADATA_ADMIN_EMAIL`, `OPENMETADATA_ADMIN_PASSWORD` | Login of the default admin of OpenMetadata | `admin@open-metadata.org`, `admin` |
+
+The other settings are not login info, so they are constants in `src/openmetadata_hello_world/config.py`:
 
 | Constant | What it is | Value |
 | --- | --- | --- |
-| `SHOP_DB_HOST`, `SHOP_DB_PORT` | Postgres shop database. Port 5433 because the Postgres of OpenMetadata uses 5432 | `localhost`, `5433` |
-| `SHOP_DB_NAME`, `SHOP_DB_USER`, `SHOP_DB_PASSWORD` | Its database, user and password | `shop`, `shop`, `shop` |
-| `ANALYTICS_DB_HOST`, `ANALYTICS_DB_PORT` | MySQL analytics database | `localhost`, `3306` |
-| `ANALYTICS_DB_NAME`, `ANALYTICS_DB_USER`, `ANALYTICS_DB_PASSWORD` | Its database, user and password | `analytics`, `analytics`, `analytics` |
+| `SHOP_DB_HOST`, `SHOP_DB_PORT`, `SHOP_DB_NAME` | Postgres shop database. Port 5433 because the Postgres of OpenMetadata uses 5432 | `localhost`, `5433`, `shop` |
+| `ANALYTICS_DB_HOST`, `ANALYTICS_DB_PORT`, `ANALYTICS_DB_NAME` | MySQL analytics database | `localhost`, `3306`, `analytics` |
 | `OPENMETADATA_URL` | OpenMetadata server | `http://localhost:8585` |
-| `OPENMETADATA_ADMIN_EMAIL`, `OPENMETADATA_ADMIN_PASSWORD` | Login of the default admin of OpenMetadata | `admin@open-metadata.org`, `admin` |
 
-The passwords are fixed local demo passwords. `docker-compose.yml` has the same values written out for the two databases, so it needs no `.env` either. A test checks that the two files agree. To see the current settings, run `uv run python -m openmetadata_hello_world.config`. It prints whether each password is set, never its value.
+The passwords are local demo passwords. To see the current settings, run `uv run python -m openmetadata_hello_world.config`. It prints whether each password is set, never its value.
+
+The databases only create their users and passwords the first time they start, on an empty volume. After changing a user or a password in `.env`, delete the volumes and start again, otherwise the databases keep the old ones:
+
+```bash
+docker compose down -v
+```
 
 Then run the checks with:
 
@@ -107,9 +120,9 @@ Tests are implemented using `pytest` and coverage is tracked with `pytest-cov`. 
 - `tests/test_seed.py` and `tests/test_build_analytics.py`: both jobs run on in-memory SQLite databases. The analytics transforms are pure functions, tested with a handful of orders whose totals are easy to check
 - `tests/test_catalog_content.py`: every description, PII tag, lineage column and test case points to a column that exists
 - `tests/test_catalog.py`: the login request, the workflow configs (validated with the SDK's own models), the tag, owner and lineage requests, and every step against a fake OpenMetadata client and fake workflows
-- `tests/test_main.py`: the one command starts Docker Compose from the repository root and runs the three steps in order, waits for the server, and stops with a clear error when Docker is not installed or not running, when Compose fails and nothing answers, or when the server does not answer in time. Docker and HTTP are replaced by fakes
-- `tests/test_config.py`: the fixed constants, that the configuration loads without a `.env` file, that a stray `.env` or shell variable does not change the settings, and that the passwords are never printed
-- `tests/test_compose.py`: `docker-compose.yml` uses the same demo names, users, passwords and ports as `config.py`, reads no variables and includes the official OpenMetadata file
+- `tests/test_main.py`: the one command creates `.env` when it is missing, checks Docker quietly, starts Docker Compose from the repository root and runs the three steps in order, waits for the server, and stops with a clear error when Docker is not installed or not running, when Compose fails and nothing answers, or when the server does not answer in time. Docker and HTTP are replaced by fakes
+- `tests/test_config.py`: the constants, that a missing `.env` is copied from `.env.example` and an existing one is kept, that the login info comes from `.env`, that the shell environment wins over the file, that `.env.example` is committed and `.env` ignored, and that the passwords are never printed
+- `tests/test_compose.py`: `docker-compose.yml` reads the users and passwords from `.env`, every compose variable without a default is defined in `.env.example`, no compose file has the obsolete `version:` attribute, the server has its longer healthcheck start period, and the official OpenMetadata file is included
 
 Every module also has an `if __name__ == "__main__":` block, which is tested too.
 
@@ -128,17 +141,19 @@ OpenMetadata needs about 6 GB of memory for Docker. From the root of the reposit
 uv run python -m openmetadata_hello_world
 ```
 
-It works the same in PowerShell on Windows and in a Linux or macOS shell. It starts OpenMetadata and the two databases with `docker compose up -d --wait`, waits until the server and the databases answer (at most 5 minutes), then runs the seed, the analytics job and the catalog. The first start also downloads the images, which takes a few minutes. At the end it prints where to log in:
+It works the same in PowerShell on Windows and in a Linux or macOS shell. If `.env` is missing, it first copies `.env.example` to `.env`. It checks that Docker is running, then starts OpenMetadata and the two databases with `docker compose up -d --wait`, waits until the server and the databases answer (at most 5 minutes), then runs the seed, the analytics job and the catalog. The first start also downloads the images, which takes a few minutes. At the end it prints where to log in. The password is `OPENMETADATA_ADMIN_PASSWORD` in `.env`:
 
 ```text
-Done. Open http://localhost:8585 and log in as admin@open-metadata.org with the password admin
+Done. Open http://localhost:8585 and log in as admin@open-metadata.org. The password is OPENMETADATA_ADMIN_PASSWORD in .env
 ```
+
+`docker compose up -d --wait` waits up to 20 minutes for the containers to become healthy. The OpenMetadata server gets 15 minutes to start before its healthcheck failures count, which is enough on slower machines. If `--wait` still fails or times out, the command keeps waiting until the server and the databases answer.
 
 If Docker is not installed or not running, it stops straight away with a message that says so.
 
 ### Or step by step
 
-1. Start OpenMetadata and the two databases:
+1. Start OpenMetadata and the two databases. If `.env` is missing, copy it first with `cp .env.example .env` (in PowerShell `Copy-Item .env.example .env`), because `docker compose` needs the users and passwords from it:
 
    ```bash
    docker compose up -d
@@ -216,7 +231,7 @@ In the [TODO.md](TODO.md) file you can find the list of tasks and ongoing activi
 
 ## Licensing and acknowledgements
 
-Have a look at [LICENSE.md](LICENSE.md). OpenMetadata is licensed under the Apache License 2.0, and `docker/openmetadata/docker-compose-postgres.yml` comes unchanged from its [repository](https://github.com/open-metadata/OpenMetadata).
+Have a look at [LICENSE.md](LICENSE.md). OpenMetadata is licensed under the Apache License 2.0, and `docker/openmetadata/docker-compose-postgres.yml` comes from its [repository], without its obsolete `version:` attribute(https://github.com/open-metadata/OpenMetadata).
 
 ## Outro
 
