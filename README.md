@@ -65,7 +65,13 @@ The tables are defined in `src/openmetadata_hello_world/databases.py`. The datab
 
 To set up a local environment and install all dependencies, run `uv sync` from the project folder.
 
-The login info is in `.env`, which is ignored by Git. If `.env` is missing, every command of the project copies `.env.example` to `.env` and says so in one line, so nothing has to be done by hand. To change a value, edit `.env`. `docker compose` reads the same file from the project folder, so the databases get the users and the passwords that the Python code uses. Values already set in the shell environment win over the file.
+The login info is in `.env`, which is ignored by Git. `.env` is required unless `ENV` is set, like in the CI where `ENV=github`. Copy `.env.example` to `.env`, in PowerShell on Windows:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+On macOS or Linux use `cp .env.example .env`. To change a value, edit `.env`. `docker compose` reads the same file from the project folder, so the databases get the users and the passwords that the Python code uses. Values already set in the shell environment win over the file.
 
 | Variable in `.env` | What it is | Demo value |
 | --- | --- | --- |
@@ -120,8 +126,8 @@ Tests are implemented using `pytest` and coverage is tracked with `pytest-cov`. 
 - `tests/test_seed.py` and `tests/test_build_analytics.py`: both jobs run on in-memory SQLite databases. The analytics transforms are pure functions, tested with a handful of orders whose totals are easy to check
 - `tests/test_catalog_content.py`: every description, PII tag, lineage column and test case points to a column that exists
 - `tests/test_catalog.py`: the login request, the workflow configs (validated with the SDK's own models), the tag, owner and lineage requests, and every step against a fake OpenMetadata client and fake workflows
-- `tests/test_main.py`: the one command creates `.env` when it is missing, checks Docker quietly, starts Docker Compose from the repository root and runs the three steps in order, waits for the server, and stops with a clear error when Docker is not installed or not running, when Compose fails and nothing answers, or when the server does not answer in time. Docker and HTTP are replaced by fakes
-- `tests/test_config.py`: the constants, that a missing `.env` is copied from `.env.example` and an existing one is kept, that the login info comes from `.env`, that the shell environment wins over the file, that `.env.example` is committed and `.env` ignored, and that the passwords are never printed
+- `tests/test_main.py`: the one command checks Docker quietly, starts Docker Compose from the repository root and runs the three steps in order, waits for the server, and stops with a clear error when Docker is not installed or not running, when Compose fails and nothing answers, or when the server does not answer in time. Docker and HTTP are replaced by fakes
+- `tests/test_config.py`: the constants, that a missing `.env` is an error that says to copy `.env.example`, that loading is skipped when `ENV` is set, that the login info comes from `.env`, that the shell environment wins over the file, that `.env.example` is committed and `.env` ignored, and that the passwords are never printed
 - `tests/test_compose.py`: `docker-compose.yml` reads the users and passwords from `.env`, every compose variable without a default is defined in `.env.example`, no compose file has the obsolete `version:` attribute, the server has its longer healthcheck start period, and the official OpenMetadata file is included
 
 Every module also has an `if __name__ == "__main__":` block, which is tested too.
@@ -135,13 +141,21 @@ It is also possible to run manually the individual tests:
 
 ## Running the code
 
-OpenMetadata needs about 6 GB of memory for Docker. From the root of the repository, one command does everything:
+OpenMetadata needs about 6 GB of memory for Docker. One command does everything.
+
+First copy `.env.example` to `.env`, in PowerShell on Windows:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+On macOS or Linux use `cp .env.example .env`. Then run, from the root of the repository:
 
 ```bash
 uv run python -m openmetadata_hello_world
 ```
 
-It works the same in PowerShell on Windows and in a Linux or macOS shell. If `.env` is missing, it first copies `.env.example` to `.env`. It checks that Docker is running, then starts OpenMetadata and the two databases with `docker compose up -d --wait`, waits until the server and the databases answer (at most 5 minutes), then runs the seed, the analytics job and the catalog. The first start also downloads the images, which takes a few minutes. At the end it prints where to log in. The password is `OPENMETADATA_ADMIN_PASSWORD` in `.env`:
+It works the same in PowerShell on Windows and in a Linux or macOS shell. It checks that Docker is running, then starts OpenMetadata and the two databases with `docker compose up -d --wait`, waits until the server and the databases answer (at most 5 minutes), then runs the seed, the analytics job and the catalog. The first start also downloads the images, which takes a few minutes. At the end it prints where to log in. The password is `OPENMETADATA_ADMIN_PASSWORD` in `.env`:
 
 ```text
 Done. Open http://localhost:8585 and log in as admin@open-metadata.org. The password is OPENMETADATA_ADMIN_PASSWORD in .env
@@ -153,7 +167,7 @@ If Docker is not installed or not running, it stops straight away with a message
 
 ### Or step by step
 
-1. Start OpenMetadata and the two databases. If `.env` is missing, copy it first with `cp .env.example .env` (in PowerShell `Copy-Item .env.example .env`), because `docker compose` needs the users and passwords from it:
+1. Copy `.env.example` to `.env` if you have not done it yet, in PowerShell `Copy-Item .env.example .env`, on macOS or Linux `cp .env.example .env`. Then start OpenMetadata and the two databases:
 
    ```bash
    docker compose up -d
