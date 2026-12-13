@@ -1,0 +1,66 @@
+# OpenMetadata and the two databases with fake data. Start everything with `docker compose up -d`.
+# The users and passwords of the databases come from .env, like for the Python code.
+# docker compose reads .env from the project folder, the folder of this file.
+
+include:
+  # The official compose file of OpenMetadata 2.1.1 with Postgres, only without its obsolete
+  # top-level version attribute: the server on
+  # http://localhost:8585, its Postgres on port 5432, Elasticsearch and the ingestion (Airflow).
+  # To upgrade, copy the docker-compose-postgres.yml of the new release and bump
+  # openmetadata-ingestion in pyproject.toml to the same version.
+  - docker/openmetadata/docker-compose-postgres.yml
+
+services:
+  # The Postgres "shop" database. Port 5433 because the Postgres of OpenMetadata uses 5432.
+  shop-db:
+    container_name: shop_db
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: "shop"
+      POSTGRES_USER: ${SHOP_DB_USER}
+      POSTGRES_PASSWORD: ${SHOP_DB_PASSWORD}
+    ports:
+      - "5433:5432"
+    volumes:
+      # Postgres 18 keeps its data in a versioned folder below /var/lib/postgresql
+      - shop-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The MySQL "analytics" database
+  analytics-db:
+    container_name: analytics_db
+    image: mysql:8.4.13
+    environment:
+      MYSQL_DATABASE: "analytics"
+      MYSQL_USER: ${ANALYTICS_DB_USER}
+      MYSQL_PASSWORD: ${ANALYTICS_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${ANALYTICS_DB_ROOT_PASSWORD}
+    ports:
+      - "3306:3306"
+    volumes:
+      - analytics-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The official file gives the server the default healthcheck: a failure in the first seconds
+  # already counts, and after 3 failed checks 30 seconds apart the container is unhealthy. On a
+  # slower machine the server needs several minutes to start, so give it 15 minutes before
+  # failures count. The test is the one of the official file.
+  openmetadata-server:
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8586/healthcheck"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 15m
+
+volumes:
+  shop-data:
+  analytics-data:
