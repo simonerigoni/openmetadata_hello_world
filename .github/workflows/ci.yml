@@ -17,4 +17,14 @@ permissions:
 
 jobs:
   ci:
-    uses: simonerigoni/github/.github/workflows/python-uv-ci.yml@82a2b5cb845def93ea53981bef86247ce12d6080 # v1.6
+    uses: simonerigoni/github/.github/workflows/python-uv-ci.yml@fe6763505391182ec0665938ffdc05aa131a3eed # v1.7
+    with:
+      # Demo logins from .env.example (not secrets). CI sets ENV=github, so .env is not read.
+      env-vars: |
+        SHOP_DB_USER=shop
+        SHOP_DB_PASSWORD=shop
+        ANALYTICS_DB_USER=analytics
+        ANALYTICS_DB_PASSWORD=analytics
+        ANALYTICS_DB_ROOT_PASSWORD=analytics_root
+        OPENMETADATA_ADMIN_EMAIL=admin@open-metadata.org
+        OPENMETADATA_ADMIN_PASSWORD=admin

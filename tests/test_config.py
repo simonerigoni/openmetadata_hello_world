@@ -175,32 +175,47 @@ def test_python_dash_m_hides_a_password_that_is_set(
     assert "very-secret-shop" not in output
 
 
-def test_login_info_falls_back_to_the_demo_values_without_env_file(
+def test_login_info_comes_from_the_environment_when_env_is_set(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """In CI, ENV=github and no .env: the login info is the demo values, so the tests still work."""
-    for name in LOGIN_INFO:
-        os.environ.pop(name, None)
+    """In CI, ENV=github and no .env: the login info is read from the environment as it is."""
+    values = ["u1", "p1", "u2", "p2", "ci@example.com", "p3"]
+    for name, value in zip(LOGIN_INFO, values, strict=True):
+        monkeypatch.setenv(name, value)
     monkeypatch.setenv("ENV", "github")
     namespace = runpy.run_module("openmetadata_hello_world.config")
     assert not (project / ".env").exists()
-    assert [namespace[name] for name in LOGIN_INFO] == [
-        "shop",
-        "shop",
-        "analytics",
-        "analytics",
-        "admin@open-metadata.org",
-        "admin",
-    ]
+    assert [namespace[name] for name in LOGIN_INFO] == values
 
 
-def test_module_loads_the_local_settings_when_env_is_not_set(
-    monkeypatch: pytest.MonkeyPatch,
+def test_login_info_is_none_when_not_set_and_env_is_set(
+    project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Without ENV the module loads .env. Faked here, so it works the same with and without .env."""
-    loaded = []
+    """No demo defaults in the code: a login value that is not set stays None."""
+    for name in LOGIN_INFO:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ENV", "github")
+    namespace = runpy.run_module("openmetadata_hello_world.config")
+    assert [namespace[name] for name in LOGIN_INFO] == [None] * len(LOGIN_INFO)
+
+
+def test_module_loads_the_env_file_when_env_is_not_set(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """When ENV is not set, importing config loads .env, also when the tests run with ENV=github."""
+    # Importing the module sets ROOT again from the location of config.py. While it is imported,
+    # make Path(__file__).resolve() point into tmp_path, so the project folder is tmp_path.
+    config_file = Path(config.__file__)
+    fake_file = tmp_path / "src" / "openmetadata_hello_world" / "config.py"
+    real_resolve = Path.resolve
+
+    def resolve(self: Path, strict: bool = False) -> Path:
+        return fake_file if self == config_file else real_resolve(self, strict)
+
+    (tmp_path / ".env").write_text("SHOP_DB_USER=shop_user\n", encoding="utf-8")
+    monkeypatch.setattr(Path, "resolve", resolve)
     monkeypatch.delenv("ENV", raising=False)
-    monkeypatch.setattr(Path, "is_file", lambda self: True)
-    monkeypatch.setattr("dotenv.load_dotenv", lambda path, override: loaded.append(path))
-    runpy.run_module("openmetadata_hello_world.config")
-    assert loaded == [config.ROOT / ".env"]
+    monkeypatch.delenv("SHOP_DB_USER", raising=False)
+    namespace = runpy.run_module("openmetadata_hello_world.config")
+    assert namespace["ROOT"] == tmp_path
+    assert namespace["SHOP_DB_USER"] == "shop_user"

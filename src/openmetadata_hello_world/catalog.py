@@ -325,6 +325,7 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
 def main() -> None:
     results = run(
         config.OPENMETADATA_URL,
+        # os.getenv returns str | None. When the login is not set it is None, and the login fails.
         config.OPENMETADATA_ADMIN_EMAIL or "",
         config.OPENMETADATA_ADMIN_PASSWORD or "",
     )

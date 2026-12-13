@@ -6,7 +6,7 @@
 The login info (the users and passwords of the two databases and the OpenMetadata admin login)
 comes from .env, which docker compose reads too. .env is required unless ENV is set: copy
 .env.example to .env. The other settings are constants here. When ENV is set, like ENV=github in
-CI, .env is not read, and the login info falls back to the demo values of .env.example.
+CI, .env is not read, and the login info comes from the environment, which CI sets.
 """
 
 import os
@@ -47,20 +47,20 @@ ENV = os.getenv("ENV")
 SHOP_DB_HOST = "localhost"
 SHOP_DB_PORT = 5433
 SHOP_DB_NAME = "shop"
-SHOP_DB_USER = os.getenv("SHOP_DB_USER") or "shop"
-SHOP_DB_PASSWORD = os.getenv("SHOP_DB_PASSWORD") or "shop"
+SHOP_DB_USER = os.getenv("SHOP_DB_USER")
+SHOP_DB_PASSWORD = os.getenv("SHOP_DB_PASSWORD")
 
 # The MySQL "analytics" database.
 ANALYTICS_DB_HOST = "localhost"
 ANALYTICS_DB_PORT = 3306
 ANALYTICS_DB_NAME = "analytics"
-ANALYTICS_DB_USER = os.getenv("ANALYTICS_DB_USER") or "analytics"
-ANALYTICS_DB_PASSWORD = os.getenv("ANALYTICS_DB_PASSWORD") or "analytics"
+ANALYTICS_DB_USER = os.getenv("ANALYTICS_DB_USER")
+ANALYTICS_DB_PASSWORD = os.getenv("ANALYTICS_DB_PASSWORD")
 
 # The OpenMetadata server and its default admin, see docker/openmetadata.
 OPENMETADATA_URL = "http://localhost:8585"
-OPENMETADATA_ADMIN_EMAIL = os.getenv("OPENMETADATA_ADMIN_EMAIL") or "admin@open-metadata.org"
-OPENMETADATA_ADMIN_PASSWORD = os.getenv("OPENMETADATA_ADMIN_PASSWORD") or "admin"
+OPENMETADATA_ADMIN_EMAIL = os.getenv("OPENMETADATA_ADMIN_EMAIL")
+OPENMETADATA_ADMIN_PASSWORD = os.getenv("OPENMETADATA_ADMIN_PASSWORD")
 
 # The fake data. A fixed seed gives the same rows on every run, so the README stays true.
 FAKE_DATA_SEED = 42
