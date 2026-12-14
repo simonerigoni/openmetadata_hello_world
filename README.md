@@ -36,14 +36,15 @@ flowchart LR
 
 `products` has no arrow, because the amount of an order already includes the price.
 
-## Software and libraries
+## Software and Libraries
 
-This project uses Python 3.15, [uv](https://docs.astral.sh/uv/), Docker with Docker Compose, and:
+This project uses Python 3.15 and the most important packages are:
 
-- `openmetadata-ingestion` 2.1.1.0, the OpenMetadata SDK, with the `postgres` and `mysql` extras. It must have the same version as the server, so it is pinned.
-- `faker` for the fake data.
-- `python-dotenv` for the login info in `.env`.
-- `sqlalchemy` for the tables. It is already a dependency of the SDK, and the same table definitions work on Postgres, on MySQL and on the SQLite of the tests.
+- [uv](https://docs.astral.sh/uv/)
+- [openmetadata-ingestion](https://pypi.org/project/openmetadata-ingestion/) 2.1.1.0, the OpenMetadata SDK, with the `postgres` and `mysql` extras. It must have the same version as the server, so it is pinned.
+- [faker](https://faker.readthedocs.io/) for the fake data.
+- [python-dotenv](https://pypi.org/project/python-dotenv/) for the login info in `.env`.
+- [sqlalchemy](https://www.sqlalchemy.org/) for the tables. It is already a dependency of the SDK, and the same table definitions work on Postgres, on MySQL and on the SQLite of the tests.
 
 It is a Python package with the `src` layout, built with `uv_build`.
 
@@ -61,7 +62,7 @@ All the data is fake. `uv run python -m openmetadata_hello_world.fake_data` prin
 
 The tables are defined in `src/openmetadata_hello_world/databases.py`. The databases live in Docker volumes, so they survive a restart.
 
-## Configuration
+## Local configuration
 
 To set up a local environment and install all dependencies, run `uv sync` from the project folder.
 
@@ -243,7 +244,7 @@ The data quality tests of `orders`:
 
 In the [TODO.md](TODO.md) file you can find the list of tasks and ongoing activities.
 
-## Licensing and acknowledgements
+## Licensing and Acknowledgements
 
 Have a look at [LICENSE.md](LICENSE.md). OpenMetadata is licensed under the Apache License 2.0, and `docker/openmetadata/docker-compose-postgres.yml` comes from its [repository], without its obsolete `version:` attribute(https://github.com/open-metadata/OpenMetadata).
 
