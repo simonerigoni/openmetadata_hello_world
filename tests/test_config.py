@@ -147,7 +147,7 @@ def test_order_dates_are_in_order() -> None:
     assert config.FIRST_ORDER_DATE < config.LAST_ORDER_DATE
 
 
-def test_python_dash_m_prints_constants_and_hides_passwords(
+def test_python_dash_m_prints_constants(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """python -m openmetadata_hello_world.config prints the settings but not the passwords."""
