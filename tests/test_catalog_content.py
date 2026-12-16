@@ -68,6 +68,21 @@ def test_test_cases_use_existing_columns_and_unique_names() -> None:
 def test_python_dash_m_prints_the_content(capsys: pytest.CaptureFixture[str]) -> None:
     runpy.run_module("openmetadata_hello_world.catalog_content", run_name="__main__")
     lines = capsys.readouterr().out.splitlines()
-    assert len(lines) == len(content.TABLE_DOCS) + len(content.LINEAGE) + 3
+    assert len(lines) == (
+        len(content.TABLE_DOCS) + len(content.LINEAGE) + 3 + len(content.GLOSSARY_TERMS)
+    )
     assert f"{content.ORDERS} -> {content.DAILY_SALES}" in lines
     assert f"{content.ORDERS}: orders_amount_positive" in lines
+    assert f"{content.GLOSSARY}.Revenue: The money paid for orders, in euro." in lines
+
+
+def test_glossary_terms_link_existing_columns() -> None:
+    names = [term.name for term in content.GLOSSARY_TERMS]
+    assert len(names) == len(set(names))
+    assert {"Customer", "Revenue"} <= set(names)
+    for term in content.GLOSSARY_TERMS:
+        assert term.description
+        assert term.columns
+        for fqn, term_columns in term.columns.items():
+            assert fqn in TABLES
+            assert set(term_columns) <= set(columns(fqn))

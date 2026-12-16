@@ -330,12 +330,82 @@ def test_python_dash_m_runs_every_step(
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     monkeypatch.setattr("metadata.workflow.metadata.MetadataWorkflow", fake_workflow_class())
     monkeypatch.setattr("metadata.workflow.data_quality.TestSuiteWorkflow", fake_workflow_class())
+    profiler_class = fake_workflow_class()
+    monkeypatch.setattr("metadata.workflow.profiler.ProfilerWorkflow", profiler_class)
     monkeypatch.setattr("metadata.ingestion.ometa.ometa_api.OpenMetadata", fake_client)
     runpy.run_module("openmetadata_hello_world.catalog", run_name="__main__")
     output = capsys.readouterr().out
     assert clients[0].hostPort == f"{config.OPENMETADATA_URL}/api"
     assert fake_om.named("patch_description")
     assert fake_om.named("add_lineage")
+    assert fake_om.named("column_tag")
+    assert len(profiler_class.configs) == 2
+    assert f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary" in output
     assert "orders_amount_positive: Success" in output
     assert f"Open {config.OPENMETADATA_URL}" in output
     assert TOKEN not in output
+
+
+def test_glossary_tag_label() -> None:
+    label = catalog.glossary_tag_label("Revenue")
+    assert label.tagFQN.root == f"{content.GLOSSARY}.Revenue"
+    assert label.source.value == "Glossary"
+    assert label.labelType.value == "Manual"
+    assert label.state.value == "Confirmed"
+
+
+def test_add_glossary_creates_the_glossary_and_its_terms(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.add_glossary(om)
+    created = fake_om.named("create_or_update")
+    glossary, *terms = created
+    assert glossary.name.root == content.GLOSSARY
+    assert glossary.displayName == content.GLOSSARY_DISPLAY_NAME
+    assert [t.name.root for t in terms] == [term.name for term in content.GLOSSARY_TERMS]
+    assert {t.glossary.root for t in terms} == {content.GLOSSARY}
+
+
+def test_add_glossary_links_every_term_to_its_columns(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.add_glossary(om)
+    tags = fake_om.named("column_tag")
+    linked = {(t.tag_label.tagFQN.root, t.column_fqn) for t in tags}
+    expected = {
+        (f"{content.GLOSSARY}.{term.name}", f"{fqn}.{column}")
+        for term in content.GLOSSARY_TERMS
+        for fqn, columns in term.columns.items()
+        for column in columns
+    }
+    assert linked == expected
+    assert {t.tag_label.source.value for t in tags} == {"Glossary"}
+
+
+def test_profiler_config_is_a_valid_workflow_config() -> None:
+    from metadata.generated.schema.metadataIngestion.workflow import OpenMetadataWorkflowConfig
+
+    workflow_config = catalog.profiler_config(
+        content.SHOP_SERVICE, "postgres", catalog.shop_connection(), "public", URL, TOKEN
+    )
+    assert workflow_config["source"]["serviceName"] == content.SHOP_SERVICE
+    source_config = workflow_config["source"]["sourceConfig"]["config"]
+    assert source_config["type"] == "Profiler"
+    # Only the tables of the project, like the metadata ingestion
+    assert source_config["schemaFilterPattern"] == {"includes": ["^public$"]}
+    # The credentials are in the config, because the server hides them when they are read back
+    assert workflow_config["source"]["serviceConnection"]["config"] == catalog.shop_connection()
+    assert workflow_config["sink"] == {"type": "metadata-rest", "config": {}}
+    OpenMetadataWorkflowConfig.model_validate(workflow_config)
+
+
+def test_profile_runs_one_profiler_workflow_per_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    workflow_class = fake_workflow_class()
+    monkeypatch.setattr("metadata.workflow.profiler.ProfilerWorkflow", workflow_class)
+    catalog.profile(URL, TOKEN)
+    sources = [c["source"] for c in workflow_class.configs]
+    assert [(s["type"], s["serviceName"]) for s in sources] == [
+        ("postgres", content.SHOP_SERVICE),
+        ("mysql", content.ANALYTICS_SERVICE),
+    ]
+    assert workflow_class.steps == ["execute", "raise_from_status", "stop"] * 2

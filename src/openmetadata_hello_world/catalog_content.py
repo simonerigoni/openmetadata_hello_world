@@ -1,4 +1,5 @@
-# What the catalog says about the two databases: descriptions, PII, owner, lineage and tests.
+# What the catalog says about the two databases: descriptions, PII, owner, glossary, lineage
+# and tests.
 # Plain data, so it is easy to read and to change. catalog.py sends it to OpenMetadata.
 #
 # python -m openmetadata_hello_world.catalog_content
@@ -154,6 +155,48 @@ TEST_CASES = {
     ],
 }
 
+# Glossary of the business terms of the shop. Each term is linked to the columns it describes,
+# and OpenMetadata shows glossary terms on columns like tags.
+GLOSSARY = "shop"
+GLOSSARY_DISPLAY_NAME = "Shop"
+GLOSSARY_DESCRIPTION = "Business terms of the shop and its analytics."
+
+
+class GlossaryTerm(NamedTuple):
+    name: str
+    description: str
+    # Table: the columns of that table that the term describes
+    columns: dict[str, list[str]]
+
+
+GLOSSARY_TERMS = [
+    GlossaryTerm(
+        "Customer",
+        "A person who signed up to the shop.",
+        {CUSTOMERS: ["customer_id"], ORDERS: ["customer_id"], CUSTOMER_STATS: ["customer_id"]},
+    ),
+    GlossaryTerm(
+        "Product",
+        "A thing that the shop sells.",
+        {PRODUCTS: ["product_id"], ORDERS: ["product_id"]},
+    ),
+    GlossaryTerm(
+        "Order",
+        "One purchase of one product by a customer.",
+        {ORDERS: ["order_id"], DAILY_SALES: ["orders"], CUSTOMER_STATS: ["orders"]},
+    ),
+    GlossaryTerm(
+        "Revenue",
+        "The money paid for orders, in euro.",
+        {ORDERS: ["amount"], DAILY_SALES: ["revenue"], CUSTOMER_STATS: ["total_spent"]},
+    ),
+    GlossaryTerm(
+        "Country",
+        "The country a customer lives in.",
+        {CUSTOMERS: ["country"], CUSTOMER_STATS: ["country"]},
+    ),
+]
+
 if __name__ == "__main__":
     for fqn, docs in TABLE_DOCS.items():
         print(f"{fqn}: {docs.description}")
@@ -162,3 +205,5 @@ if __name__ == "__main__":
     for fqn, test_cases in TEST_CASES.items():
         for test_case in test_cases:
             print(f"{fqn}: {test_case['name']}")
+    for term in GLOSSARY_TERMS:
+        print(f"{GLOSSARY}.{term.name}: {term.description}")

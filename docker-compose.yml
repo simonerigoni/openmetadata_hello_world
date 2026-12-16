@@ -3,7 +3,7 @@
 # docker compose reads .env from the project folder, the folder of this file.
 
 include:
-  # The official compose file of OpenMetadata 2.1.1 with Postgres, only without its obsolete
+  # The official compose file of OpenMetadata 2.1.2 with Postgres, only without its obsolete
   # top-level version attribute: the server on
   # http://localhost:8585, its Postgres on port 5432, Elasticsearch and the ingestion (Airflow).
   # To upgrade, copy the docker-compose-postgres.yml of the new release and bump
