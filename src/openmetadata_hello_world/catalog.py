@@ -1,5 +1,6 @@
 # Catalog the two databases in OpenMetadata: ingest them, describe them, tag the personal data,
-# give them an owner, draw the lineage and run the data quality tests
+# give them an owner, add the glossary, draw the lineage, run the profiler and run the data
+# quality tests
 #
 # python -m openmetadata_hello_world.catalog
 
@@ -9,6 +10,8 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
+from metadata.generated.schema.api.data.createGlossary import CreateGlossaryRequest
+from metadata.generated.schema.api.data.createGlossaryTerm import CreateGlossaryTermRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
 from metadata.generated.schema.entity.data.table import Table
@@ -35,7 +38,7 @@ from metadata.ingestion.models.table_metadata import ColumnDescription, ColumnTa
 
 # The client and the workflows are used through their modules, so the tests can replace them
 from metadata.ingestion.ometa import ometa_api
-from metadata.workflow import data_quality
+from metadata.workflow import data_quality, profiler
 from metadata.workflow import metadata as metadata_workflow
 
 from openmetadata_hello_world import catalog_content as content
@@ -168,10 +171,47 @@ def test_suite_config(
     }
 
 
+def profiler_config(
+    service_name: str,
+    source_type: str,
+    connection: dict[str, Any],
+    schema: str,
+    url: str,
+    token: str,
+) -> dict[str, Any]:
+    """The config of a profiler run on one database: it computes the statistics of every column."""
+    return {
+        "source": {
+            "type": source_type,
+            "serviceName": service_name,
+            "serviceConnection": {"config": connection},
+            "sourceConfig": {
+                "config": {
+                    "type": "Profiler",
+                    "schemaFilterPattern": {"includes": [f"^{schema}$"]},
+                }
+            },
+        },
+        "processor": {"type": "orm-profiler", "config": {}},
+        "sink": {"type": "metadata-rest", "config": {}},
+        "workflowConfig": {"openMetadataServerConfig": server_config(url, token)},
+    }
+
+
 def pii_tag_label() -> TagLabel:
     return TagLabel(
         tagFQN=TagFQN(content.PII_TAG),
         source=TagSource.Classification,
+        labelType=LabelType.Manual,
+        state=State.Confirmed,
+    )
+
+
+def glossary_tag_label(term_name: str) -> TagLabel:
+    """A glossary term is linked to a column as a tag whose source is the glossary."""
+    return TagLabel(
+        tagFQN=TagFQN(f"{content.GLOSSARY}.{term_name}"),
+        source=TagSource.Glossary,
         labelType=LabelType.Manual,
         state=State.Confirmed,
     )
@@ -275,11 +315,47 @@ def set_owner(metadata: ometa_api.OpenMetadata) -> None:
         )
 
 
+def add_glossary(metadata: ometa_api.OpenMetadata) -> None:
+    """Create the glossary and its terms, then link every term to the columns it describes."""
+    metadata.create_or_update(
+        CreateGlossaryRequest(
+            name=EntityName(content.GLOSSARY),
+            displayName=content.GLOSSARY_DISPLAY_NAME,
+            description=Markdown(content.GLOSSARY_DESCRIPTION),
+        )
+    )
+    for term in content.GLOSSARY_TERMS:
+        metadata.create_or_update(
+            CreateGlossaryTermRequest(
+                glossary=FullyQualifiedEntityName(content.GLOSSARY),
+                name=EntityName(term.name),
+                description=Markdown(term.description),
+            )
+        )
+        # One patch per table, with the columns of that table that the term describes
+        for fqn, columns in term.columns.items():
+            column_tags = [
+                ColumnTag(column_fqn=f"{fqn}.{column}", tag_label=glossary_tag_label(term.name))
+                for column in columns
+            ]
+            metadata.patch_column_tags(entity=get_table(metadata, fqn), column_tags=column_tags)
+
+
 def add_lineage(metadata: ometa_api.OpenMetadata) -> None:
     for edge in content.LINEAGE:
         source = get_table(metadata, edge.source)
         target = get_table(metadata, edge.target)
         metadata.add_lineage(lineage_request(edge, source.id, target.id))
+
+
+def profile(url: str, token: str) -> None:
+    """Profile both databases, so OpenMetadata shows the statistics of every column."""
+    for service in SERVICES:
+        print(f"Profiling {service.name}...")
+        workflow_config = profiler_config(
+            service.name, service.source_type, service.connection(), service.schema, url, token
+        )
+        run_workflow(profiler.ProfilerWorkflow, workflow_config)
 
 
 def run_data_quality(metadata: ometa_api.OpenMetadata, url: str, token: str) -> dict[str, str]:
@@ -317,8 +393,11 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Tagged the personal data as {content.PII_TAG}")
     set_owner(metadata)
     print(f"Set {content.OWNER_TEAM_DISPLAY_NAME} as owner of every table")
+    add_glossary(metadata)
+    print(f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary and linked its terms to the columns")
     add_lineage(metadata)
     print("Added the lineage from the shop to the analytics tables")
+    profile(url, token)
     return run_data_quality(metadata, url, token)
 
 

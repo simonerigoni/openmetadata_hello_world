@@ -16,6 +16,8 @@ The catalog script:
 - **Tags the personal data**: `first_name`, `last_name`, `email` and `phone` of `customers` get the `PII.Sensitive` tag, which comes with OpenMetadata.
 - **Sets an owner**: it creates the `Data Team` team, which owns every table.
 - **Draws the lineage** from the shop tables to the analytics tables, down to the columns.
+- **Adds a glossary** with the business terms of the shop, like `Customer` and `Revenue`, and links every term to the columns it describes.
+- **Runs the profiler**, so OpenMetadata shows the statistics of every column.
 - **Adds data quality tests** and runs them: no null `customers.email`, unique `orders.order_id` and positive `orders.amount`.
 
 ```mermaid
@@ -41,14 +43,14 @@ flowchart LR
 This project uses Python 3.15 and the most important packages are:
 
 - [uv](https://docs.astral.sh/uv/)
-- [openmetadata-ingestion](https://pypi.org/project/openmetadata-ingestion/) 2.1.1.0, the OpenMetadata SDK, with the `postgres` and `mysql` extras. It must have the same version as the server, so it is pinned.
+- [openmetadata-ingestion](https://pypi.org/project/openmetadata-ingestion/) 2.1.2.0, the OpenMetadata SDK, with the `postgres` and `mysql` extras. It must have the same version as the server, so it is pinned.
 - [faker](https://faker.readthedocs.io/) for the fake data.
 - [python-dotenv](https://pypi.org/project/python-dotenv/) for the login info in `.env`.
 - [sqlalchemy](https://www.sqlalchemy.org/) for the tables. It is already a dependency of the SDK, and the same table definitions work on Postgres, on MySQL and on the SQLite of the tests.
 
 It is a Python package with the `src` layout, built with `uv_build`.
 
-The Docker images are pinned in `docker-compose.yml`: OpenMetadata 2.1.1 (server, Postgres, Elasticsearch 9.3.0 and the Airflow ingestion), `postgres:18.7` for the shop and `mysql:8.4.13` for the analytics. The OpenMetadata part is the official [docker-compose-postgres.yml](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.1-release) of the 2.1.1 release, copied to `docker/openmetadata/` and included by `docker-compose.yml`. The only change is that its obsolete top-level `version:` attribute is removed. `docker-compose.yml` also gives the OpenMetadata server a longer healthcheck start period, so it has time to start on slower machines. To upgrade, copy the file of the new release and bump `openmetadata-ingestion` to the same version.
+The Docker images are pinned in `docker-compose.yml`: OpenMetadata 2.1.2 (server, Postgres, Elasticsearch 9.3.0 and the Airflow ingestion), `postgres:18.7` for the shop and `mysql:8.4.13` for the analytics. The OpenMetadata part is the official [docker-compose-postgres.yml](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.2-release) of the 2.1.2 release, copied to `docker/openmetadata/` and included by `docker-compose.yml`. The only change is that its obsolete top-level `version:` attribute is removed. `docker-compose.yml` also gives the OpenMetadata server a longer healthcheck start period, so it has time to start on slower machines. To upgrade, copy the file of the new release and bump `openmetadata-ingestion` to the same version.
 
 ## Data
 
@@ -186,6 +188,8 @@ If Docker is not installed or not running, it stops straight away with a message
    - **Columns** has the descriptions and the `PII.Sensitive` tags, and the owner is at the top.
    - **Lineage** shows where the table comes from or goes to.
    - **Data Observability** > **Data Quality** has the tests and their results.
+   - **Data Observability** > **Column Profile** has the statistics of every column, like the number of distinct values and of nulls.
+   - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Govern** > **Glossary** > **Shop** lists all the terms.
 
 All the steps can be run again: the seed and the analytics job recreate their tables, and the catalog updates what is already there. To see a test fail, empty an email and run the catalog again:
 
@@ -204,11 +208,11 @@ Other useful commands:
 | `uv run python -m openmetadata_hello_world.config` | Prints the settings, without the passwords |
 | `uv run python -m openmetadata_hello_world.fake_data` | Prints the first fake customer, product and order |
 | `uv run python -m openmetadata_hello_world.databases` | Prints the connection URLs, without the passwords, and the columns of every table |
-| `uv run python -m openmetadata_hello_world.catalog_content` | Prints the tables, the lineage and the tests that the catalog adds |
+| `uv run python -m openmetadata_hello_world.catalog_content` | Prints the tables, the lineage, the tests and the glossary terms that the catalog adds |
 
 ## Results
 
-These screenshots come from a run of the steps above against OpenMetadata 2.1.1.
+The first three screenshots come from a run of the steps above against OpenMetadata 2.1.1, the last two from a run against OpenMetadata 2.1.2.
 
 The `customers` table with its description, the `Data Team` owner and the `PII.Sensitive` tag on the email:
 
@@ -222,13 +226,21 @@ The data quality tests of `orders`:
 
 ![The data quality tests of orders in OpenMetadata](images/data-quality.png)
 
+The column profile of `orders`, with the row count and the statistics of every column:
+
+![The column profile of orders in OpenMetadata](images/column-profile.png)
+
+The `Shop` glossary with its five business terms:
+
+![The Shop glossary in OpenMetadata](images/glossary.png)
+
 ## List of activities
 
 In the [TODO.md](TODO.md) file you can find the list of tasks and ongoing activities.
 
 ## Licensing and Acknowledgements
 
-Have a look at [LICENSE.md](LICENSE.md). OpenMetadata is licensed under the Apache License 2.0, and `docker/openmetadata/docker-compose-postgres.yml` comes from its [repository], without its obsolete `version:` attribute(https://github.com/open-metadata/OpenMetadata).
+Have a look at [LICENSE.md](LICENSE.md). OpenMetadata is licensed under the Apache License 2.0, and `docker/openmetadata/docker-compose-postgres.yml` comes from its [repository](https://github.com/open-metadata/OpenMetadata), without its obsolete `version:` attribute.
 
 ## Outro
 

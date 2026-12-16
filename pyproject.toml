@@ -10,7 +10,7 @@ requires-python = ">=3.15"
 dependencies = [
     "faker>=40.69.0",
     # The SDK must have the same version as the OpenMetadata server in docker/openmetadata
-    "openmetadata-ingestion[mysql,postgres]==2.1.1.0",
+    "openmetadata-ingestion[mysql,postgres]==2.1.2.0",
     # Same range as openmetadata-ingestion
     "python-dotenv>=1.2.4",
     "sqlalchemy>=2.0.0,<2.1",
