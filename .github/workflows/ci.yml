@@ -19,6 +19,7 @@ jobs:
   ci:
     uses: simonerigoni/github/.github/workflows/python-uv-ci.yml@a9bc78f361fc9e40592ac08f47192a2f30e465c1 # v1.8.1
     with:
+      coverage-file: tests/COVERAGE.md
       # Demo logins from .env.example (not secrets). CI sets ENV=github, so .env is not read.
       env-vars: |
         SHOP_DB_USER=shop
