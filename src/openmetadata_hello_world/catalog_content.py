@@ -226,6 +226,17 @@ OWNER_RULE_NAME = "Owners is set"
 OWNER_RULE_DESCRIPTION = "The table must have an owner."
 OWNER_RULE = '{"and":[{"some":[{"var":"owners"},{"!=":[{"var":"fullyQualifiedName"},null]}]}]}'
 
+
+# Domain and data product: the Sales domain groups the data of the shop, and the Shop analytics
+# data product holds the two analytics tables.
+DOMAIN = "sales"
+DOMAIN_DISPLAY_NAME = "Sales"
+DOMAIN_DESCRIPTION = "The data of the shop and of its analytics."
+DATA_PRODUCT = "shop_analytics"
+DATA_PRODUCT_DISPLAY_NAME = "Shop analytics"
+DATA_PRODUCT_DESCRIPTION = "The analytics tables built from the shop data."
+DATA_PRODUCT_ASSETS = [DAILY_SALES, CUSTOMER_STATS]
+
 if __name__ == "__main__":
     for fqn, docs in TABLE_DOCS.items():
         print(f"{fqn}: {docs.description}")

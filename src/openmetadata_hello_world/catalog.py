@@ -16,6 +16,8 @@ from typing import Any, NamedTuple
 from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
 from metadata.generated.schema.api.data.createGlossary import CreateGlossaryRequest
 from metadata.generated.schema.api.data.createGlossaryTerm import CreateGlossaryTermRequest
+from metadata.generated.schema.api.domains.createDataProduct import CreateDataProductRequest
+from metadata.generated.schema.api.domains.createDomain import CreateDomainRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
 from metadata.generated.schema.entity.data.table import (
@@ -25,6 +27,7 @@ from metadata.generated.schema.entity.data.table import (
     DataType,
     Table,
 )
+from metadata.generated.schema.entity.domains.domain import DomainType
 from metadata.generated.schema.entity.services.connections.metadata.openMetadataConnection import (
     OpenMetadataConnection,
 )
@@ -299,6 +302,24 @@ def contract_request(table_id: Uuid) -> CreateDataContractRequest:
     )
 
 
+def domain_request() -> CreateDomainRequest:
+    return CreateDomainRequest(
+        name=EntityName(content.DOMAIN),
+        displayName=content.DOMAIN_DISPLAY_NAME,
+        description=Markdown(content.DOMAIN_DESCRIPTION),
+        domainType=DomainType.Aggregate,
+    )
+
+
+def data_product_request() -> CreateDataProductRequest:
+    return CreateDataProductRequest(
+        name=EntityName(content.DATA_PRODUCT),
+        displayName=content.DATA_PRODUCT_DISPLAY_NAME,
+        description=Markdown(content.DATA_PRODUCT_DESCRIPTION),
+        domains=[FullyQualifiedEntityName(content.DOMAIN)],
+    )
+
+
 # Steps
 
 
@@ -458,6 +479,21 @@ def add_data_contract(metadata: ometa_api.OpenMetadata) -> str:
     return status
 
 
+def add_domain_and_data_product(metadata: ometa_api.OpenMetadata) -> None:
+    """Create the Sales domain and the Shop analytics data product with the analytics tables."""
+    domain = metadata.create_or_update(domain_request())
+    metadata.create_or_update(data_product_request())
+    # A data product only accepts assets of its own domain
+    domains = EntityReferenceList(root=[EntityReference(id=domain.id, type="domain")])
+    assets = []
+    for fqn in content.DATA_PRODUCT_ASSETS:
+        table = get_table(metadata, fqn)
+        metadata.patch_domain(entity=Table, source=table, domains=domains)
+        assets.append(EntityReference(id=table.id, type="table"))
+    # Adding the same tables again changes nothing, so running the catalog again is fine
+    metadata.add_assets_to_data_product(content.DATA_PRODUCT, assets)
+
+
 def run(url: str, email: str, password: str) -> dict[str, str]:
     token = login(url, email, password)
     print(f"Logged in to {url} as {email}")
@@ -472,6 +508,11 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     add_glossary(metadata)
     print(f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary and linked its terms to the columns")
     add_lineage(metadata)
+    add_domain_and_data_product(metadata)
+    print(
+        f"Added the {content.DOMAIN_DISPLAY_NAME} domain and the"
+        f" {content.DATA_PRODUCT_DISPLAY_NAME} data product"
+    )
     print("Added the lineage from the shop to the analytics tables")
     profile(url, token)
     results = run_data_quality(metadata, url, token)

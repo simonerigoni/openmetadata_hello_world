@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import pytest
 from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
+from metadata.generated.schema.api.domains.createDomain import CreateDomainRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 
 # Renamed, so pytest does not take it for a class of tests
@@ -60,6 +61,7 @@ class FakeOpenMetadata:
         self.calls: list[tuple[str, Any]] = []
         self.team_id = uuid.uuid4()
         self.contract_id = uuid.uuid4()
+        self.domain_id = uuid.uuid4()
         # None means the validation returned no result
         self.contract_status: str | None = "Success"
 
@@ -79,6 +81,8 @@ class FakeOpenMetadata:
         self.calls.append(("create_or_update", data))
         if isinstance(data, CreateDataContractRequest):
             return SimpleNamespace(id=self.contract_id)
+        if isinstance(data, CreateDomainRequest):
+            return SimpleNamespace(id=self.domain_id)
         return SimpleNamespace(id=self.team_id)
 
     def validate_data_contract(self, data_contract_id: Any) -> Any:
@@ -100,6 +104,13 @@ class FakeOpenMetadata:
 
     def patch_owner(self, entity: type, source: Any, owners: Any, force: bool) -> None:
         self.calls.append(("patch_owner", (source.fullyQualifiedName, owners, force)))
+
+    def patch_domain(self, entity: type, source: Any, domains: Any) -> None:
+        self.calls.append(("patch_domain", (source.fullyQualifiedName, domains)))
+
+    def add_assets_to_data_product(self, name: str, assets: list) -> dict:
+        self.calls.append(("add_assets_to_data_product", (name, assets)))
+        return {}
 
     def add_lineage(self, data: AddLineageRequest) -> None:
         self.calls.append(("add_lineage", data))
@@ -525,3 +536,42 @@ def test_add_data_contract_reports_a_missing_result(
 ) -> None:
     fake_om.contract_status = None
     assert catalog.add_data_contract(om) == "No result"
+
+
+# Domain and data product
+
+
+def test_domain_and_data_product_requests() -> None:
+    domain = catalog.domain_request()
+    assert domain.name.root == content.DOMAIN
+    assert domain.domainType.value == "Aggregate"
+    product = catalog.data_product_request()
+    assert product.name.root == content.DATA_PRODUCT
+    assert [d.root for d in product.domains] == [content.DOMAIN]
+
+
+def test_add_domain_and_data_product_creates_both_and_adds_the_analytics_tables(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.add_domain_and_data_product(om)
+    domain, product = fake_om.named("create_or_update")
+    assert domain.name.root == content.DOMAIN
+    assert product.name.root == content.DATA_PRODUCT
+    ((name, assets),) = fake_om.named("add_assets_to_data_product")
+    assert name == content.DATA_PRODUCT
+    assert [(a.id.root, a.type) for a in assets] == [
+        (uuid.uuid5(uuid.NAMESPACE_URL, fqn), "table") for fqn in content.DATA_PRODUCT_ASSETS
+    ]
+
+
+def test_add_domain_and_data_product_puts_its_tables_in_the_domain_first(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    """A data product only accepts assets of its own domain."""
+    catalog.add_domain_and_data_product(om)
+    patched = fake_om.named("patch_domain")
+    assert [fqn for fqn, _ in patched] == content.DATA_PRODUCT_ASSETS
+    for _, domains in patched:
+        assert [(d.id.root, d.type) for d in domains.root] == [(fake_om.domain_id, "domain")]
+    names = [call for call, _ in fake_om.calls]
+    assert names.index("patch_domain") < names.index("add_assets_to_data_product")

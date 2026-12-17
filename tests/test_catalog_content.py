@@ -92,3 +92,8 @@ def test_contract_describes_the_columns_of_orders() -> None:
     assert content.CONTRACT_TABLE == content.ORDERS
     assert list(content.CONTRACT_COLUMNS) == columns(content.ORDERS)
     assert content.CONTRACT_COLUMNS["order_id"].constraint == "PRIMARY_KEY"
+
+
+def test_data_product_holds_the_analytics_tables() -> None:
+    assert content.DATA_PRODUCT_ASSETS == [content.DAILY_SALES, content.CUSTOMER_STATS]
+    assert content.DOMAIN and content.DATA_PRODUCT
