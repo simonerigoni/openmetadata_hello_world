@@ -1,9 +1,9 @@
 | Name                                               |    Stmts |     Miss |    Cover |
 |--------------------------------------------------- | -------: | -------: | -------: |
 | src/openmetadata\_hello\_world/\_\_init\_\_.py     |        0 |        0 |     100% |
-| src/openmetadata\_hello\_world/\_\_main\_\_.py     |       73 |        0 |     100% |
+| src/openmetadata\_hello\_world/\_\_main\_\_.py     |       76 |        0 |     100% |
 | src/openmetadata\_hello\_world/build\_analytics.py |       42 |        0 |     100% |
-| src/openmetadata\_hello\_world/catalog.py          |      141 |        0 |     100% |
+| src/openmetadata\_hello\_world/catalog.py          |      153 |        0 |     100% |
 | src/openmetadata\_hello\_world/catalog\_content.py |       37 |        0 |     100% |
 | src/openmetadata\_hello\_world/config.py           |       59 |        0 |     100% |
 | src/openmetadata\_hello\_world/databases.py        |       31 |        0 |     100% |
@@ -12,12 +12,12 @@
 | tests/\_\_init\_\_.py                              |        0 |        0 |     100% |
 | tests/conftest.py                                  |       17 |        0 |     100% |
 | tests/test\_build\_analytics.py                    |       43 |        0 |     100% |
-| tests/test\_catalog.py                             |      247 |        0 |     100% |
+| tests/test\_catalog.py                             |      278 |        0 |     100% |
 | tests/test\_catalog\_content.py                    |       54 |        0 |     100% |
 | tests/test\_compose.py                             |       48 |        0 |     100% |
 | tests/test\_config.py                              |       99 |        0 |     100% |
 | tests/test\_databases.py                           |       44 |        0 |     100% |
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
-| tests/test\_main.py                                |      123 |        0 |     100% |
+| tests/test\_main.py                                |      131 |        0 |     100% |
 | tests/test\_seed.py                                |       25 |        0 |     100% |
-| **TOTAL**                                          | **1192** |    **0** | **100%** |
+| **TOTAL**                                          | **1246** |    **0** | **100%** |

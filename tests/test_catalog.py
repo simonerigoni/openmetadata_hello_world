@@ -4,7 +4,9 @@ import base64
 import io
 import json
 import runpy
+import urllib.error
 import uuid
+from email.message import Message
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -409,3 +411,48 @@ def test_profile_runs_one_profiler_workflow_per_database(monkeypatch: pytest.Mon
         ("mysql", content.ANALYTICS_SERVICE),
     ]
     assert workflow_class.steps == ["execute", "raise_from_status", "stop"] * 2
+
+
+def test_run_workflow_stops_even_when_the_workflow_fails() -> None:
+    """stop() closes the connections of the workflow, so it must run after a failure too."""
+
+    class FailingWorkflow(fake_workflow_class()):  # type: ignore[misc]
+        def raise_from_status(self) -> None:
+            self.steps.append("raise_from_status")
+            raise RuntimeError("the workflow failed")
+
+    with pytest.raises(RuntimeError, match="the workflow failed"):
+        catalog.run_workflow(FailingWorkflow, {"a": 1})
+    assert FailingWorkflow.steps == ["execute", "raise_from_status", "stop"]
+
+
+@pytest.mark.parametrize("code", [401, 403])
+def test_login_explains_a_refused_login(monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    def refused(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, code, "Unauthorized", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", refused)
+    with pytest.raises(RuntimeError, match="OPENMETADATA_ADMIN_PASSWORD"):
+        catalog.login(URL, "admin@example.com", "wrong")
+
+
+def test_login_keeps_other_http_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 500, "Server Error", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", broken)
+    with pytest.raises(urllib.error.HTTPError):
+        catalog.login(URL, "admin@example.com", "secret")
+
+
+def test_python_dash_m_stops_with_a_clear_error_when_the_login_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refused(request, timeout):
+        raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", Message(), None)
+
+    monkeypatch.setattr("urllib.request.urlopen", refused)
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("openmetadata_hello_world.catalog", run_name="__main__")
+    assert exit_info.value.code == 1
+    assert "Error: OpenMetadata refused the login" in capsys.readouterr().err

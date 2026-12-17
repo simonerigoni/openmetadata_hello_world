@@ -6,7 +6,6 @@
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any
@@ -67,7 +66,7 @@ def server_answers() -> bool:
     try:
         with urllib.request.urlopen(url, timeout=READY_POLL_SECONDS):
             return True
-    except urllib.error.URLError, OSError:
+    except OSError:  # URLError is an OSError
         return False
 
 
@@ -117,12 +116,18 @@ def main() -> int:
     except StepError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    print("\nSeeding the shop database...")
-    seed.main()
-    print("\nBuilding the analytics database...")
-    build_analytics.main()
-    print("\nCataloguing both databases in OpenMetadata...")
-    catalog.main()
+    try:
+        print("\nSeeding the shop database...")
+        seed.main()
+        print("\nBuilding the analytics database...")
+        build_analytics.main()
+        print("\nCataloguing both databases in OpenMetadata...")
+        catalog.main()
+    except Exception as error:
+        # A refused login, a failed workflow or a database error is an error message,
+        # not a traceback
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     print(
         f"\nDone. Open {config.OPENMETADATA_URL} and log in as {config.OPENMETADATA_ADMIN_EMAIL}"
         ". The password is OPENMETADATA_ADMIN_PASSWORD in .env"

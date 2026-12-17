@@ -6,6 +6,8 @@
 
 import base64
 import json
+import sys
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any, NamedTuple
@@ -60,8 +62,16 @@ def login_request(url: str, email: str, password: str) -> urllib.request.Request
 
 def login(url: str, email: str, password: str) -> str:
     """Log in like the UI does and return the access token, which the SDK uses as JWT token."""
-    with urllib.request.urlopen(login_request(url, email, password), timeout=30) as response:
-        return json.load(response)["accessToken"]
+    try:
+        with urllib.request.urlopen(login_request(url, email, password), timeout=30) as response:
+            return json.load(response)["accessToken"]
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise RuntimeError(
+                f"OpenMetadata refused the login of {email}. Check OPENMETADATA_ADMIN_EMAIL and"
+                " OPENMETADATA_ADMIN_PASSWORD in .env."
+            ) from None
+        raise
 
 
 # Pure builders of the workflow configs and of the SDK requests
@@ -251,9 +261,12 @@ def test_case_fqn(table_fqn: str, test_case: dict[str, Any]) -> str:
 def run_workflow(workflow_class: Any, workflow_config: dict[str, Any]) -> None:
     """Run a workflow of the SDK and raise if it failed, like the `metadata` CLI does."""
     workflow = workflow_class.create(workflow_config)
-    workflow.execute()
-    workflow.raise_from_status()
-    workflow.stop()
+    try:
+        workflow.execute()
+        workflow.raise_from_status()
+    finally:
+        # stop() closes the connections of the workflow, also when it failed
+        workflow.stop()
 
 
 def ingest(url: str, token: str) -> None:
@@ -415,4 +428,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # A refused login or a failed step is an error message, not a traceback
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)
