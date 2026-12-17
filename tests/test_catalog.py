@@ -11,8 +11,8 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
-from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
 
 # Renamed, so pytest does not take it for a class of tests
 from metadata.generated.schema.tests.testCase import TestCase as OmTestCase
@@ -59,18 +59,34 @@ class FakeOpenMetadata:
         self.missing = missing
         self.calls: list[tuple[str, Any]] = []
         self.team_id = uuid.uuid4()
+        self.contract_id = uuid.uuid4()
+        # None means the validation returned no result
+        self.contract_status: str | None = "Success"
 
     def get_by_name(self, entity: type, fqn: str, fields: list[str] | None = None) -> Any:
         if fqn in self.missing:
             return None
         if entity is OmTestCase:
+            self.calls.append(("get_test_case", (fqn, fields)))
             status = SimpleNamespace(value="Success")
-            return SimpleNamespace(testCaseResult=SimpleNamespace(testCaseStatus=status))
+            return SimpleNamespace(
+                id=Uuid(uuid.uuid5(uuid.NAMESPACE_URL, fqn)),
+                testCaseResult=SimpleNamespace(testCaseStatus=status),
+            )
         return SimpleNamespace(id=Uuid(uuid.uuid5(uuid.NAMESPACE_URL, fqn)), fullyQualifiedName=fqn)
 
-    def create_or_update(self, data: CreateTeamRequest) -> Any:
+    def create_or_update(self, data: Any) -> Any:
         self.calls.append(("create_or_update", data))
+        if isinstance(data, CreateDataContractRequest):
+            return SimpleNamespace(id=self.contract_id)
         return SimpleNamespace(id=self.team_id)
+
+    def validate_data_contract(self, data_contract_id: Any) -> Any:
+        self.calls.append(("validate_data_contract", data_contract_id))
+        if self.contract_status is None:
+            return None
+        status = SimpleNamespace(value=self.contract_status)
+        return SimpleNamespace(contractExecutionStatus=status)
 
     def patch_description(self, entity: type, source: Any, description: str, force: bool) -> None:
         self.calls.append(("patch_description", (source.fullyQualifiedName, description, force)))
@@ -456,3 +472,56 @@ def test_python_dash_m_stops_with_a_clear_error_when_the_login_is_refused(
         runpy.run_module("openmetadata_hello_world.catalog", run_name="__main__")
     assert exit_info.value.code == 1
     assert "Error: OpenMetadata refused the login" in capsys.readouterr().err
+
+
+# Data contract
+
+
+def test_contract_request_has_the_schema_and_the_owner_rule() -> None:
+    table_id = Uuid(uuid.uuid4())
+    request = catalog.contract_request(table_id)
+    assert request.name.root == content.CONTRACT_NAME
+    assert request.entity.id == table_id
+    assert request.entity.type == "table"
+    assert request.schema_ is not None
+    assert [c.name.root for c in request.schema_] == list(content.CONTRACT_COLUMNS)
+    assert request.schema_[0].constraint is not None
+    assert request.schema_[0].constraint.value == "PRIMARY_KEY"
+    assert request.semantics is not None
+    assert [rule.name for rule in request.semantics] == ["Owners is set"]
+    # No quality expectations: validating them needs Airflow, which is off by default, and
+    # Airflow cannot reach the databases, which the services know as localhost
+    assert not request.qualityExpectations
+
+
+def test_add_data_contract_creates_the_contract_and_validates_it(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    status = catalog.add_data_contract(om)
+    (request,) = fake_om.named("create_or_update")
+    assert request.name.root == content.CONTRACT_NAME
+    assert request.entity.id.root == uuid.uuid5(uuid.NAMESPACE_URL, content.ORDERS)
+    assert fake_om.named("validate_data_contract") == [fake_om.contract_id]
+    assert status == "Success"
+
+
+def test_add_data_contract_waits_while_the_validation_is_running(
+    monkeypatch: pytest.MonkeyPatch, fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    statuses = iter(["Running", "Running", "Success"])
+
+    def validate(data_contract_id):
+        fake_om.calls.append(("validate_data_contract", data_contract_id))
+        return SimpleNamespace(contractExecutionStatus=SimpleNamespace(value=next(statuses)))
+
+    monkeypatch.setattr(fake_om, "validate_data_contract", validate)
+    monkeypatch.setattr(fake_om, "get_latest_data_contract_result", validate, raising=False)
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    assert catalog.add_data_contract(om) == "Success"
+
+
+def test_add_data_contract_reports_a_missing_result(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    fake_om.contract_status = None
+    assert catalog.add_data_contract(om) == "No result"

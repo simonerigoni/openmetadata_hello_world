@@ -1,5 +1,5 @@
-# What the catalog says about the two databases: descriptions, PII, owner, glossary, lineage
-# and tests.
+# What the catalog says about the two databases: descriptions, PII, owner, glossary, lineage,
+# tests and the data contract.
 # Plain data, so it is easy to read and to change. catalog.py sends it to OpenMetadata.
 #
 # python -m openmetadata_hello_world.catalog_content
@@ -196,6 +196,35 @@ GLOSSARY_TERMS = [
         {CUSTOMERS: ["country"], CUSTOMER_STATS: ["country"]},
     ),
 ]
+
+
+# Data contract of the orders table: the columns it promises, and a rule that it has an owner.
+# The data types are the ones OpenMetadata reads from Postgres.
+CONTRACT_TABLE = ORDERS
+CONTRACT_NAME = "orders_contract"
+CONTRACT_DISPLAY_NAME = "Orders contract"
+CONTRACT_DESCRIPTION = "What the orders table promises: its columns and an owner."
+
+
+class ContractColumn(NamedTuple):
+    data_type: str
+    constraint: str | None = None
+
+
+CONTRACT_COLUMNS = {
+    "order_id": ContractColumn("INT", "PRIMARY_KEY"),
+    "customer_id": ContractColumn("INT"),
+    "product_id": ContractColumn("INT"),
+    "quantity": ContractColumn("INT"),
+    "amount": ContractColumn("NUMERIC"),
+    "order_date": ContractColumn("DATE"),
+}
+
+# A semantics rule is a JSON Logic expression on the table. This one checks that the table has
+# an owner: some owner has a fully qualified name.
+OWNER_RULE_NAME = "Owners is set"
+OWNER_RULE_DESCRIPTION = "The table must have an owner."
+OWNER_RULE = '{"and":[{"some":[{"var":"owners"},{"!=":[{"var":"fullyQualifiedName"},null]}]}]}'
 
 if __name__ == "__main__":
     for fqn, docs in TABLE_DOCS.items():

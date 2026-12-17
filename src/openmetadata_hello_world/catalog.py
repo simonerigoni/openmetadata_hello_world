@@ -7,16 +7,24 @@
 import base64
 import json
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
+from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
 from metadata.generated.schema.api.data.createGlossary import CreateGlossaryRequest
 from metadata.generated.schema.api.data.createGlossaryTerm import CreateGlossaryTermRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
-from metadata.generated.schema.entity.data.table import Table
+from metadata.generated.schema.entity.data.table import (
+    Column,
+    ColumnName,
+    Constraint,
+    DataType,
+    Table,
+)
 from metadata.generated.schema.entity.services.connections.metadata.openMetadataConnection import (
     OpenMetadataConnection,
 )
@@ -26,6 +34,7 @@ from metadata.generated.schema.type.basic import (
     EntityName,
     FullyQualifiedEntityName,
     Markdown,
+    SemanticsRule,
     Uuid,
 )
 from metadata.generated.schema.type.entityLineage import (
@@ -45,6 +54,10 @@ from metadata.workflow import metadata as metadata_workflow
 
 from openmetadata_hello_world import catalog_content as content
 from openmetadata_hello_world import config
+
+# How long to wait for the validation of the data contract to end
+CONTRACT_TIMEOUT_SECONDS = 120
+CONTRACT_POLL_SECONDS = 2
 
 # Login
 
@@ -255,6 +268,37 @@ def test_case_fqn(table_fqn: str, test_case: dict[str, Any]) -> str:
     return f"{table_fqn}.{test_case['columnName']}.{test_case['name']}"
 
 
+def contract_request(table_id: Uuid) -> CreateDataContractRequest:
+    """The data contract of the orders table: its columns and the owner rule."""
+    columns = [
+        Column(
+            name=ColumnName(name),
+            dataType=DataType(column.data_type),
+            constraint=Constraint(column.constraint) if column.constraint else None,
+        )
+        for name, column in content.CONTRACT_COLUMNS.items()
+    ]
+    # The field is called schema_ in Python, because schema is a name of pydantic, and the
+    # request only accepts its alias "schema", so it is built from a dict
+    return CreateDataContractRequest.model_validate(
+        {
+            "name": content.CONTRACT_NAME,
+            "displayName": content.CONTRACT_DISPLAY_NAME,
+            "description": content.CONTRACT_DESCRIPTION,
+            "entity": EntityReference(id=table_id, type="table"),
+            "schema": columns,
+            "semantics": [
+                SemanticsRule(
+                    name=content.OWNER_RULE_NAME,
+                    description=Markdown(content.OWNER_RULE_DESCRIPTION),
+                    rule=content.OWNER_RULE,
+                    enabled=True,
+                )
+            ],
+        }
+    )
+
+
 # Steps
 
 
@@ -395,6 +439,25 @@ def run_data_quality(metadata: ometa_api.OpenMetadata, url: str, token: str) -> 
     return results
 
 
+def contract_status(result: Any) -> str:
+    if result is None or result.contractExecutionStatus is None:
+        return "No result"
+    return result.contractExecutionStatus.value
+
+
+def add_data_contract(metadata: ometa_api.OpenMetadata) -> str:
+    """Create or update the data contract of the orders table, validate it and return its status."""
+    table = get_table(metadata, content.CONTRACT_TABLE)
+    contract = metadata.create_or_update(contract_request(table.id))
+    status = contract_status(metadata.validate_data_contract(contract.id))
+    deadline = time.monotonic() + CONTRACT_TIMEOUT_SECONDS
+    # The validation can still be running when it answers, so read its result until it ends
+    while status in ("Running", "Queued") and time.monotonic() < deadline:
+        time.sleep(CONTRACT_POLL_SECONDS)
+        status = contract_status(metadata.get_latest_data_contract_result(contract.id))
+    return status
+
+
 def run(url: str, email: str, password: str) -> dict[str, str]:
     token = login(url, email, password)
     print(f"Logged in to {url} as {email}")
@@ -411,7 +474,9 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     add_lineage(metadata)
     print("Added the lineage from the shop to the analytics tables")
     profile(url, token)
-    return run_data_quality(metadata, url, token)
+    results = run_data_quality(metadata, url, token)
+    results[content.CONTRACT_NAME] = add_data_contract(metadata)
+    return results
 
 
 def main() -> None:
