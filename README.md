@@ -223,9 +223,9 @@ If Docker is not installed or not running, it stops straight away with a message
    - **Lineage** shows where the table comes from or goes to.
    - **Data Observability** > **Data Quality** has the tests and their results.
    - **Data Observability** > **Column Profile** has the statistics of every column, like the number of distinct values and of nulls.
-   - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Govern** > **Glossary** > **Shop** lists all the terms.
+   - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Governance** > **Glossary** > **Shop** lists all the terms.
    - **Contract** of `orders` has the data contract and the result of its validation.
-   - **Domains** at the top of `daily_sales` and `customer_stats` shows `Sales`. **Data Marketplace** > **Data Products** > **Shop analytics** has the two analytics tables in its **Assets** tab.
+   - **Domains** at the top of `daily_sales` and `customer_stats` shows `Sales`. **Marketplace** > **Data Products** > **Shop analytics** has the two analytics tables in its **Assets** tab.
    - The version at the top right of a table opens its version history.
 
    **Lineage** in the menu on the left shows the lineage between the two database services, from `shop_postgres` to `analytics_mysql`.
