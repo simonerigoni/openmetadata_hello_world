@@ -113,6 +113,14 @@ class FakeOpenMetadata:
         self.calls.append(("add_assets_to_data_product", (name, assets)))
         return {}
 
+    def get_list_entity_versions(self, entity_id: Any, entity: type) -> Any:
+        self.calls.append(("get_list_entity_versions", entity_id.root))
+        versions = [
+            version(0.2, updated=("description",)),
+            version(0.1),
+        ]
+        return SimpleNamespace(versions=versions)
+
     def add_lineage(self, data: AddLineageRequest) -> None:
         self.calls.append(("add_lineage", data))
 
@@ -630,3 +638,42 @@ def test_search_pii_columns_gives_up_after_the_timeout(monkeypatch: pytest.Monke
     monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
     assert catalog.search_pii_columns(cast(OpenMetadata, FakeSearch(lag=100))) == []
+
+
+# Version history
+
+
+def version(number: float, added: tuple[str, ...] = (), updated: tuple[str, ...] = ()) -> str:
+    """One version, as the server returns it: a JSON string."""
+    return json.dumps(
+        {
+            "version": number,
+            "changeDescription": {
+                "fieldsAdded": [{"name": name} for name in added],
+                "fieldsUpdated": [{"name": name} for name in updated],
+                "fieldsDeleted": [],
+            },
+        }
+    )
+
+
+def test_version_lines_show_each_version_and_what_changed() -> None:
+    versions = [
+        version(0.3, added=("columns.email.tags",)),
+        version(0.2, updated=("description",)),
+        version(0.1),
+    ]
+    assert catalog.version_lines(versions) == [
+        "0.1: created",
+        "0.2: changed description",
+        "0.3: added columns.email.tags",
+    ]
+
+
+def test_table_versions_reads_the_history_of_the_customers_table(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    assert catalog.table_versions(om) == ["0.1: created", "0.2: changed description"]
+    assert fake_om.named("get_list_entity_versions") == [
+        uuid.uuid5(uuid.NAMESPACE_URL, content.CUSTOMERS)
+    ]

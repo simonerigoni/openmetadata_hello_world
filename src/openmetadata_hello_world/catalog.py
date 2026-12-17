@@ -41,6 +41,7 @@ from metadata.generated.schema.type.basic import (
     SemanticsRule,
     Uuid,
 )
+from metadata.generated.schema.type.entityHistory import EntityVersionHistory
 from metadata.generated.schema.type.entityLineage import (
     ColumnLineage,
     EntitiesEdge,
@@ -526,6 +527,35 @@ def search_pii_columns(metadata: ometa_api.OpenMetadata) -> list[str]:
         time.sleep(SEARCH_POLL_SECONDS)
 
 
+def version_lines(versions: list[Any]) -> list[str]:
+    """One line per version, oldest first, with the fields that changed in that version.
+
+    The server returns every version as a JSON string, newest first.
+    """
+    lines = []
+    for version in versions:
+        data = json.loads(version) if isinstance(version, str) else version
+        changes = data.get("changeDescription") or {}
+        parts = []
+        for key, verb in (
+            ("fieldsAdded", "added"),
+            ("fieldsUpdated", "changed"),
+            ("fieldsDeleted", "removed"),
+        ):
+            names = [field["name"] for field in changes.get(key) or []]
+            if names:
+                parts.append(f"{verb} {', '.join(names)}")
+        lines.append(f"{data['version']}: {'; '.join(parts) or 'created'}")
+    return sorted(lines, key=lambda line: float(line.split(":")[0]))
+
+
+def table_versions(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """The version history of the customers table, one line per version."""
+    table = get_table(metadata, content.CUSTOMERS)
+    history = metadata.get_list_entity_versions(entity_id=table.id, entity=Table)
+    return version_lines(cast(EntityVersionHistory, history).versions)
+
+
 def run(url: str, email: str, password: str) -> dict[str, str]:
     token = login(url, email, password)
     print(f"Logged in to {url} as {email}")
@@ -553,6 +583,10 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Search: {len(pii_columns)} columns tagged {content.PII_TAG}:")
     for column in pii_columns:
         print(f"  {column}")
+    versions = table_versions(metadata)
+    print(f"Versions of {content.CUSTOMERS}:")
+    for line in versions:
+        print(f"  {line}")
     return results
 
 
