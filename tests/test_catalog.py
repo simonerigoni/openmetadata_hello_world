@@ -14,6 +14,9 @@ import pytest
 from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
 from metadata.generated.schema.api.domains.createDomain import CreateDomainRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
+from metadata.generated.schema.entity.applications.configuration.internal.searchIndexingAppConfig import (
+    SearchIndexingApp,
+)
 
 # Renamed, so pytest does not take it for a class of tests
 from metadata.generated.schema.tests.testCase import TestCase as OmTestCase
@@ -380,6 +383,8 @@ def test_python_dash_m_runs_every_step(
     assert len(profiler_class.configs) == 2
     assert f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary" in output
     assert "orders_amount_positive: Success" in output
+    assert fake_om.client.posts
+    assert f"Service lineage: {content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}" in output
     assert f"Open {config.OPENMETADATA_URL}" in output
     assert TOKEN not in output
 
@@ -590,20 +595,44 @@ def test_add_domain_and_data_product_puts_its_tables_in_the_domain_first(
 
 
 class FakeSearch:
-    """The search API. It answers with the columns tagged PII.Sensitive, after some empty answers."""
+    """The search API. It answers with the columns tagged PII.Sensitive, or with the service
+    lineage, after some empty answers. It also records the search indexing runs it is asked for.
+    """
 
     def __init__(self, lag: int = 0) -> None:
         self.lag = lag
         self.queries: list[str] = []
+        self.posts: list[tuple[str, Any]] = []
         self.client = self
 
     def get(self, path: str) -> Any:
         self.queries.append(path)
+        is_lineage = path.startswith("/lineage/")
         if self.lag:
             self.lag -= 1
-            return {"hits": {"hits": []}}
+            return {"upstreamEdges": {}} if is_lineage else {"hits": {"hits": []}}
+        if is_lineage:
+            return {
+                "upstreamEdges": {
+                    "shop--->analytics": service_edge(
+                        content.SHOP_SERVICE, content.ANALYTICS_SERVICE
+                    )
+                }
+            }
         names = ["customers.phone", "customers.email"]
         return {"hits": {"hits": [{"_source": {"fullyQualifiedName": n}} for n in names]}}
+
+    def post(self, path: str, json: Any) -> None:
+        # The server answers the trigger of an app with an empty body, which the SDK turns into None
+        self.posts.append((path, json))
+
+
+def service_edge(source: str, target: str) -> dict[str, Any]:
+    """One edge of the service lineage, as the server returns it."""
+    return {
+        "fromEntity": {"fullyQualifiedName": source, "type": "databaseService"},
+        "toEntity": {"fullyQualifiedName": target, "type": "databaseService"},
+    }
 
 
 def test_pii_search_query_asks_the_column_index_for_the_pii_tag() -> None:
@@ -638,6 +667,40 @@ def test_search_pii_columns_gives_up_after_the_timeout(monkeypatch: pytest.Monke
     monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
     assert catalog.search_pii_columns(cast(OpenMetadata, FakeSearch(lag=100))) == []
+
+
+def test_reindex_config_indexes_only_the_database_services() -> None:
+    reindex_config = catalog.reindex_config()
+    assert reindex_config == {"entities": ["databaseService"]}
+    # The same keys as the configuration of the app in the UI
+    SearchIndexingApp.model_validate(reindex_config)
+
+
+def test_index_service_lineage_triggers_the_search_indexing_of_the_services() -> None:
+    search = FakeSearch()
+    assert catalog.index_service_lineage(cast(OpenMetadata, search)) == [
+        f"{content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}"
+    ]
+    assert search.posts == [("/apps/trigger/SearchIndexingApplication", catalog.reindex_config())]
+    assert search.queries == ["/lineage/getPlatformLineage?view=service"]
+
+
+def test_index_service_lineage_waits_while_the_search_index_catches_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    search = FakeSearch(lag=2)
+    assert catalog.index_service_lineage(cast(OpenMetadata, search)) == [
+        f"{content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}"
+    ]
+    assert len(search.posts) == 1
+    assert len(search.queries) == 3
+
+
+def test_index_service_lineage_gives_up_after_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
+    assert catalog.index_service_lineage(cast(OpenMetadata, FakeSearch(lag=100))) == []
 
 
 # Version history

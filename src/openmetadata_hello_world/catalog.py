@@ -1,6 +1,6 @@
 # Catalog the two databases in OpenMetadata: ingest them, describe them, tag the personal data,
-# give them an owner, add the glossary, draw the lineage, run the profiler and run the data
-# quality tests
+# give them an owner, add the glossary, draw the lineage, run the profiler, run the data
+# quality tests and index the lineage between the services for search
 #
 # python -m openmetadata_hello_world.catalog
 
@@ -527,6 +527,50 @@ def search_pii_columns(metadata: ometa_api.OpenMetadata) -> list[str]:
         time.sleep(SEARCH_POLL_SECONDS)
 
 
+# The app behind Settings > Applications > Search Indexing in the UI
+SEARCH_INDEXING_APP = "SearchIndexingApplication"
+
+
+def reindex_config() -> dict[str, Any]:
+    """The options of a search indexing run that rebuilds only the database services.
+
+    The Service Lineage page reads the lineage between the services from their search documents,
+    which are not always up to date right after the table lineage is added. The two services are
+    reindexed in seconds, a full reindex takes minutes. The server builds the new index next to
+    the old one and swaps them at the end, so searching keeps working and running the catalog
+    again is fine.
+    """
+    return {"entities": ["databaseService"]}
+
+
+def service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """The edges of the Service Lineage page, like shop_postgres -> analytics_mysql."""
+    response = cast(
+        dict[str, Any], metadata.client.get("/lineage/getPlatformLineage?view=service") or {}
+    )
+    # The page lists every edge as an upstream edge of its target service
+    edges = (response.get("upstreamEdges") or {}).values()
+    return sorted(
+        f"{edge['fromEntity']['fullyQualifiedName']} -> {edge['toEntity']['fullyQualifiedName']}"
+        for edge in edges
+    )
+
+
+def index_service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """Reindex the database services, so the Service Lineage page shows them, and return its edges.
+
+    The search indexing runs in the background after the trigger, so an empty answer is tried
+    again for a while.
+    """
+    metadata.client.post(f"/apps/trigger/{SEARCH_INDEXING_APP}", json=reindex_config())
+    deadline = time.monotonic() + SEARCH_TIMEOUT_SECONDS
+    while True:
+        edges = service_lineage(metadata)
+        if edges or time.monotonic() >= deadline:
+            return edges
+        time.sleep(SEARCH_POLL_SECONDS)
+
+
 def version_lines(versions: list[Any]) -> list[str]:
     """One line per version, oldest first, with the fields that changed in that version.
 
@@ -587,6 +631,8 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Versions of {content.CUSTOMERS}:")
     for line in versions:
         print(f"  {line}")
+    for edge in index_service_lineage(metadata):
+        print(f"Service lineage: {edge}")
     return results
 
 
