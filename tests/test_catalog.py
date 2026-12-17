@@ -64,6 +64,7 @@ class FakeOpenMetadata:
         self.domain_id = uuid.uuid4()
         # None means the validation returned no result
         self.contract_status: str | None = "Success"
+        self.client = FakeSearch()
 
     def get_by_name(self, entity: type, fqn: str, fields: list[str] | None = None) -> Any:
         if fqn in self.missing:
@@ -575,3 +576,57 @@ def test_add_domain_and_data_product_puts_its_tables_in_the_domain_first(
         assert [(d.id.root, d.type) for d in domains.root] == [(fake_om.domain_id, "domain")]
     names = [call for call, _ in fake_om.calls]
     assert names.index("patch_domain") < names.index("add_assets_to_data_product")
+
+
+# Search
+
+
+class FakeSearch:
+    """The search API. It answers with the columns tagged PII.Sensitive, after some empty answers."""
+
+    def __init__(self, lag: int = 0) -> None:
+        self.lag = lag
+        self.queries: list[str] = []
+        self.client = self
+
+    def get(self, path: str) -> Any:
+        self.queries.append(path)
+        if self.lag:
+            self.lag -= 1
+            return {"hits": {"hits": []}}
+        names = ["customers.phone", "customers.email"]
+        return {"hits": {"hits": [{"_source": {"fullyQualifiedName": n}} for n in names]}}
+
+
+def test_pii_search_query_asks_the_column_index_for_the_pii_tag() -> None:
+    query = catalog.pii_search_query()
+    assert query.startswith("/search/query?")
+    assert "index=column_search_index" in query
+    assert "tags.tagFQN%3A%22PII.Sensitive%22" in query
+
+
+def test_search_pii_columns_returns_the_columns_in_name_order() -> None:
+    search = FakeSearch()
+    assert catalog.search_pii_columns(cast(OpenMetadata, search)) == [
+        "customers.email",
+        "customers.phone",
+    ]
+    assert len(search.queries) == 1
+
+
+def test_search_pii_columns_waits_while_the_search_index_catches_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    search = FakeSearch(lag=2)
+    assert catalog.search_pii_columns(cast(OpenMetadata, search)) == [
+        "customers.email",
+        "customers.phone",
+    ]
+    assert len(search.queries) == 3
+
+
+def test_search_pii_columns_gives_up_after_the_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
+    assert catalog.search_pii_columns(cast(OpenMetadata, FakeSearch(lag=100))) == []

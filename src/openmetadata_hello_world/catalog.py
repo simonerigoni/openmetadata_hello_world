@@ -9,9 +9,10 @@ import json
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
 from metadata.generated.schema.api.data.createGlossary import CreateGlossaryRequest
@@ -61,6 +62,9 @@ from openmetadata_hello_world import config
 # How long to wait for the validation of the data contract to end
 CONTRACT_TIMEOUT_SECONDS = 120
 CONTRACT_POLL_SECONDS = 2
+# How long to wait for the search index, which is updated a little after each change
+SEARCH_TIMEOUT_SECONDS = 60
+SEARCH_POLL_SECONDS = 2
 
 # Login
 
@@ -494,6 +498,34 @@ def add_domain_and_data_product(metadata: ometa_api.OpenMetadata) -> None:
     metadata.add_assets_to_data_product(content.DATA_PRODUCT, assets)
 
 
+def pii_search_query() -> str:
+    """The search request for the columns tagged PII.Sensitive, in the index of the columns."""
+    params = urllib.parse.urlencode(
+        {
+            "q": f'tags.tagFQN:"{content.PII_TAG}"',
+            "index": "column_search_index",
+            "size": 100,
+        }
+    )
+    return "/search/query?" + params
+
+
+def search_pii_columns(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """Search the columns tagged PII.Sensitive and return their names, in name order.
+
+    The search index is updated a little after each change, so an empty answer is tried again
+    for a while.
+    """
+    deadline = time.monotonic() + SEARCH_TIMEOUT_SECONDS
+    while True:
+        response = cast(dict[str, Any], metadata.client.get(pii_search_query()) or {})
+        hits = response.get("hits", {}).get("hits", [])
+        columns = sorted(hit["_source"]["fullyQualifiedName"] for hit in hits)
+        if columns or time.monotonic() >= deadline:
+            return columns
+        time.sleep(SEARCH_POLL_SECONDS)
+
+
 def run(url: str, email: str, password: str) -> dict[str, str]:
     token = login(url, email, password)
     print(f"Logged in to {url} as {email}")
@@ -517,6 +549,10 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     profile(url, token)
     results = run_data_quality(metadata, url, token)
     results[content.CONTRACT_NAME] = add_data_contract(metadata)
+    pii_columns = search_pii_columns(metadata)
+    print(f"Search: {len(pii_columns)} columns tagged {content.PII_TAG}:")
+    for column in pii_columns:
+        print(f"  {column}")
     return results
 
 
