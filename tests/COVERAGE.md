@@ -14,10 +14,10 @@
 | tests/test\_build\_analytics.py                    |       43 |        0 |     100% |
 | tests/test\_catalog.py                             |      278 |        0 |     100% |
 | tests/test\_catalog\_content.py                    |       54 |        0 |     100% |
-| tests/test\_compose.py                             |       48 |        0 |     100% |
+| tests/test\_compose.py                             |       51 |        0 |     100% |
 | tests/test\_config.py                              |       99 |        0 |     100% |
 | tests/test\_databases.py                           |       44 |        0 |     100% |
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
 | tests/test\_main.py                                |      131 |        0 |     100% |
 | tests/test\_seed.py                                |       25 |        0 |     100% |
-| **TOTAL**                                          | **1246** |    **0** | **100%** |
+| **TOTAL**                                          | **1249** |    **0** | **100%** |
