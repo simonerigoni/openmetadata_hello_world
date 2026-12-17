@@ -1,20 +1,34 @@
 # Catalog the two databases in OpenMetadata: ingest them, describe them, tag the personal data,
-# give them an owner, add the glossary, draw the lineage, run the profiler and run the data
-# quality tests
+# give them an owner, add the glossary, draw the lineage, run the profiler, run the data
+# quality tests and index the lineage between the services for search
 #
 # python -m openmetadata_hello_world.catalog
 
 import base64
 import json
+import sys
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
+from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
 from metadata.generated.schema.api.data.createGlossary import CreateGlossaryRequest
 from metadata.generated.schema.api.data.createGlossaryTerm import CreateGlossaryTermRequest
+from metadata.generated.schema.api.domains.createDataProduct import CreateDataProductRequest
+from metadata.generated.schema.api.domains.createDomain import CreateDomainRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 from metadata.generated.schema.api.teams.createTeam import CreateTeamRequest
-from metadata.generated.schema.entity.data.table import Table
+from metadata.generated.schema.entity.data.table import (
+    Column,
+    ColumnName,
+    Constraint,
+    DataType,
+    Table,
+)
+from metadata.generated.schema.entity.domains.domain import DomainType
 from metadata.generated.schema.entity.services.connections.metadata.openMetadataConnection import (
     OpenMetadataConnection,
 )
@@ -24,8 +38,10 @@ from metadata.generated.schema.type.basic import (
     EntityName,
     FullyQualifiedEntityName,
     Markdown,
+    SemanticsRule,
     Uuid,
 )
+from metadata.generated.schema.type.entityHistory import EntityVersionHistory
 from metadata.generated.schema.type.entityLineage import (
     ColumnLineage,
     EntitiesEdge,
@@ -44,6 +60,13 @@ from metadata.workflow import metadata as metadata_workflow
 from openmetadata_hello_world import catalog_content as content
 from openmetadata_hello_world import config
 
+# How long to wait for the validation of the data contract to end
+CONTRACT_TIMEOUT_SECONDS = 120
+CONTRACT_POLL_SECONDS = 2
+# How long to wait for the search index, which is updated a little after each change
+SEARCH_TIMEOUT_SECONDS = 60
+SEARCH_POLL_SECONDS = 2
+
 # Login
 
 
@@ -60,8 +83,16 @@ def login_request(url: str, email: str, password: str) -> urllib.request.Request
 
 def login(url: str, email: str, password: str) -> str:
     """Log in like the UI does and return the access token, which the SDK uses as JWT token."""
-    with urllib.request.urlopen(login_request(url, email, password), timeout=30) as response:
-        return json.load(response)["accessToken"]
+    try:
+        with urllib.request.urlopen(login_request(url, email, password), timeout=30) as response:
+            return json.load(response)["accessToken"]
+    except urllib.error.HTTPError as error:
+        if error.code in (401, 403):
+            raise RuntimeError(
+                f"OpenMetadata refused the login of {email}. Check OPENMETADATA_ADMIN_EMAIL and"
+                " OPENMETADATA_ADMIN_PASSWORD in .env."
+            ) from None
+        raise
 
 
 # Pure builders of the workflow configs and of the SDK requests
@@ -245,15 +276,67 @@ def test_case_fqn(table_fqn: str, test_case: dict[str, Any]) -> str:
     return f"{table_fqn}.{test_case['columnName']}.{test_case['name']}"
 
 
+def contract_request(table_id: Uuid) -> CreateDataContractRequest:
+    """The data contract of the orders table: its columns and the owner rule."""
+    columns = [
+        Column(
+            name=ColumnName(name),
+            dataType=DataType(column.data_type),
+            constraint=Constraint(column.constraint) if column.constraint else None,
+        )
+        for name, column in content.CONTRACT_COLUMNS.items()
+    ]
+    # The field is called schema_ in Python, because schema is a name of pydantic, and the
+    # request only accepts its alias "schema", so it is built from a dict
+    return CreateDataContractRequest.model_validate(
+        {
+            "name": content.CONTRACT_NAME,
+            "displayName": content.CONTRACT_DISPLAY_NAME,
+            "description": content.CONTRACT_DESCRIPTION,
+            "entity": EntityReference(id=table_id, type="table"),
+            "schema": columns,
+            "semantics": [
+                SemanticsRule(
+                    name=content.OWNER_RULE_NAME,
+                    description=Markdown(content.OWNER_RULE_DESCRIPTION),
+                    rule=content.OWNER_RULE,
+                    enabled=True,
+                )
+            ],
+        }
+    )
+
+
+def domain_request() -> CreateDomainRequest:
+    return CreateDomainRequest(
+        name=EntityName(content.DOMAIN),
+        displayName=content.DOMAIN_DISPLAY_NAME,
+        description=Markdown(content.DOMAIN_DESCRIPTION),
+        domainType=DomainType.Aggregate,
+    )
+
+
+def data_product_request() -> CreateDataProductRequest:
+    return CreateDataProductRequest(
+        name=EntityName(content.DATA_PRODUCT),
+        displayName=content.DATA_PRODUCT_DISPLAY_NAME,
+        description=Markdown(content.DATA_PRODUCT_DESCRIPTION),
+        domains=[FullyQualifiedEntityName(content.DOMAIN)],
+    )
+
+
 # Steps
 
 
 def run_workflow(workflow_class: Any, workflow_config: dict[str, Any]) -> None:
     """Run a workflow of the SDK and raise if it failed, like the `metadata` CLI does."""
     workflow = workflow_class.create(workflow_config)
-    workflow.execute()
-    workflow.raise_from_status()
-    workflow.stop()
+    try:
+        workflow.execute()
+        workflow.raise_from_status()
+    finally:
+        # stop() closes the connections of the workflow, also when it failed
+        workflow.stop()
 
 
 def ingest(url: str, token: str) -> None:
@@ -382,6 +465,141 @@ def run_data_quality(metadata: ometa_api.OpenMetadata, url: str, token: str) -> 
     return results
 
 
+def contract_status(result: Any) -> str:
+    if result is None or result.contractExecutionStatus is None:
+        return "No result"
+    return result.contractExecutionStatus.value
+
+
+def add_data_contract(metadata: ometa_api.OpenMetadata) -> str:
+    """Create or update the data contract of the orders table, validate it and return its status."""
+    table = get_table(metadata, content.CONTRACT_TABLE)
+    contract = metadata.create_or_update(contract_request(table.id))
+    status = contract_status(metadata.validate_data_contract(contract.id))
+    deadline = time.monotonic() + CONTRACT_TIMEOUT_SECONDS
+    # The validation can still be running when it answers, so read its result until it ends
+    while status in ("Running", "Queued") and time.monotonic() < deadline:
+        time.sleep(CONTRACT_POLL_SECONDS)
+        status = contract_status(metadata.get_latest_data_contract_result(contract.id))
+    return status
+
+
+def add_domain_and_data_product(metadata: ometa_api.OpenMetadata) -> None:
+    """Create the Sales domain and the Shop analytics data product with the analytics tables."""
+    domain = metadata.create_or_update(domain_request())
+    metadata.create_or_update(data_product_request())
+    # A data product only accepts assets of its own domain
+    domains = EntityReferenceList(root=[EntityReference(id=domain.id, type="domain")])
+    assets = []
+    for fqn in content.DATA_PRODUCT_ASSETS:
+        table = get_table(metadata, fqn)
+        metadata.patch_domain(entity=Table, source=table, domains=domains)
+        assets.append(EntityReference(id=table.id, type="table"))
+    # Adding the same tables again changes nothing, so running the catalog again is fine
+    metadata.add_assets_to_data_product(content.DATA_PRODUCT, assets)
+
+
+def pii_search_query() -> str:
+    """The search request for the columns tagged PII.Sensitive, in the index of the columns."""
+    params = urllib.parse.urlencode(
+        {
+            "q": f'tags.tagFQN:"{content.PII_TAG}"',
+            "index": "column_search_index",
+            "size": 100,
+        }
+    )
+    return "/search/query?" + params
+
+
+def search_pii_columns(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """Search the columns tagged PII.Sensitive and return their names, in name order.
+
+    The search index is updated a little after each change, so an empty answer is tried again
+    for a while.
+    """
+    deadline = time.monotonic() + SEARCH_TIMEOUT_SECONDS
+    while True:
+        response = cast(dict[str, Any], metadata.client.get(pii_search_query()) or {})
+        hits = response.get("hits", {}).get("hits", [])
+        columns = sorted(hit["_source"]["fullyQualifiedName"] for hit in hits)
+        if columns or time.monotonic() >= deadline:
+            return columns
+        time.sleep(SEARCH_POLL_SECONDS)
+
+
+# The app behind Settings > Applications > Search Indexing in the UI
+SEARCH_INDEXING_APP = "SearchIndexingApplication"
+
+
+def reindex_config() -> dict[str, Any]:
+    """The options of a search indexing run that rebuilds only the database services.
+
+    The Service Lineage page reads the lineage between the services from their search documents,
+    which are not always up to date right after the table lineage is added. The two services are
+    reindexed in seconds, a full reindex takes minutes. The server builds the new index next to
+    the old one and swaps them at the end, so searching keeps working and running the catalog
+    again is fine.
+    """
+    return {"entities": ["databaseService"]}
+
+
+def service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """The edges of the Service Lineage page, like shop_postgres -> analytics_mysql."""
+    response = cast(
+        dict[str, Any], metadata.client.get("/lineage/getPlatformLineage?view=service") or {}
+    )
+    # The page lists every edge as an upstream edge of its target service
+    edges = (response.get("upstreamEdges") or {}).values()
+    return sorted(
+        f"{edge['fromEntity']['fullyQualifiedName']} -> {edge['toEntity']['fullyQualifiedName']}"
+        for edge in edges
+    )
+
+
+def index_service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """Reindex the database services, so the Service Lineage page shows them, and return its edges.
+
+    The search indexing runs in the background after the trigger, so an empty answer is tried
+    again for a while.
+    """
+    metadata.client.post(f"/apps/trigger/{SEARCH_INDEXING_APP}", json=reindex_config())
+    deadline = time.monotonic() + SEARCH_TIMEOUT_SECONDS
+    while True:
+        edges = service_lineage(metadata)
+        if edges or time.monotonic() >= deadline:
+            return edges
+        time.sleep(SEARCH_POLL_SECONDS)
+
+
+def version_lines(versions: list[Any]) -> list[str]:
+    """One line per version, oldest first, with the fields that changed in that version.
+
+    The server returns every version as a JSON string, newest first.
+    """
+    lines = []
+    for version in versions:
+        data = json.loads(version) if isinstance(version, str) else version
+        changes = data.get("changeDescription") or {}
+        parts = []
+        for key, verb in (
+            ("fieldsAdded", "added"),
+            ("fieldsUpdated", "changed"),
+            ("fieldsDeleted", "removed"),
+        ):
+            names = [field["name"] for field in changes.get(key) or []]
+            if names:
+                parts.append(f"{verb} {', '.join(names)}")
+        lines.append(f"{data['version']}: {'; '.join(parts) or 'created'}")
+    return sorted(lines, key=lambda line: float(line.split(":")[0]))
+
+
+def table_versions(metadata: ometa_api.OpenMetadata) -> list[str]:
+    """The version history of the customers table, one line per version."""
+    table = get_table(metadata, content.CUSTOMERS)
+    history = metadata.get_list_entity_versions(entity_id=table.id, entity=Table)
+    return version_lines(cast(EntityVersionHistory, history).versions)
+
+
 def run(url: str, email: str, password: str) -> dict[str, str]:
     token = login(url, email, password)
     print(f"Logged in to {url} as {email}")
@@ -395,10 +613,27 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Set {content.OWNER_TEAM_DISPLAY_NAME} as owner of every table")
     add_glossary(metadata)
     print(f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary and linked its terms to the columns")
+    add_domain_and_data_product(metadata)
     add_lineage(metadata)
+    print(
+        f"Added the {content.DOMAIN_DISPLAY_NAME} domain and the"
+        f" {content.DATA_PRODUCT_DISPLAY_NAME} data product"
+    )
     print("Added the lineage from the shop to the analytics tables")
     profile(url, token)
-    return run_data_quality(metadata, url, token)
+    results = run_data_quality(metadata, url, token)
+    results[content.CONTRACT_NAME] = add_data_contract(metadata)
+    pii_columns = search_pii_columns(metadata)
+    print(f"Search: {len(pii_columns)} columns tagged {content.PII_TAG}:")
+    for column in pii_columns:
+        print(f"  {column}")
+    versions = table_versions(metadata)
+    print(f"Versions of {content.CUSTOMERS}:")
+    for line in versions:
+        print(f"  {line}")
+    for edge in index_service_lineage(metadata):
+        print(f"Service lineage: {edge}")
+    return results
 
 
 def main() -> None:
@@ -415,4 +650,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # A refused login or a failed step is an error message, not a traceback
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)

@@ -60,6 +60,15 @@ services:
       timeout: 10s
       retries: 10
       start_period: 15m
+    environment:
+      PIPELINE_SERVICE_CLIENT_ENABLED: "false"
+
+  # The official file also starts Airflow, which runs ingestion pipelines from the UI. This
+  # project runs the ingestion, the profiler and the data quality tests in process with the SDK,
+  # so Airflow is not started, and the server does not try to reach it. To start it anyway:
+  # docker compose --profile airflow up -d
+  ingestion:
+    profiles: ["airflow"]
 
 volumes:
   shop-data:

@@ -85,3 +85,12 @@ def test_server_healthcheck_has_time_to_start() -> None:
 def test_official_openmetadata_file_is_included() -> None:
     assert COMPOSE["include"] == ["docker/openmetadata/docker-compose-postgres.yml"]
     assert (config.ROOT / COMPOSE["include"][0]).is_file()
+
+
+def test_airflow_is_off_unless_its_profile_is_started() -> None:
+    """The project never uses Airflow, so its container only starts with --profile airflow."""
+    assert COMPOSE["services"]["ingestion"]["profiles"] == ["airflow"]
+    # Without Airflow the server must not try to reach it
+    assert COMPOSE["services"]["openmetadata-server"]["environment"] == {
+        "PIPELINE_SERVICE_CLIENT_ENABLED": "false"
+    }

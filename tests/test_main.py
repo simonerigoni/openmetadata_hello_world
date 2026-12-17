@@ -199,3 +199,18 @@ def test_python_dash_m_runs_everything(
         runpy.run_module("openmetadata_hello_world", run_name="__main__")
     assert exit_info.value.code == 0
     assert steps == ["seed", "build_analytics", "catalog"]
+
+
+def test_a_failed_step_stops_with_a_clear_error(
+    monkeypatch: pytest.MonkeyPatch, steps: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused login or a failed workflow is an error message, not a traceback."""
+    use(monkeypatch, FakeDocker(), FakeServer())
+
+    def refused() -> None:
+        raise RuntimeError("OpenMetadata refused the login")
+
+    monkeypatch.setattr(entry.catalog, "main", refused)
+    assert entry.main() == 1
+    assert "Error: OpenMetadata refused the login" in capsys.readouterr().err
+    assert steps == ["seed", "build_analytics"]
