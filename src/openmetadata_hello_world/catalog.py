@@ -569,8 +569,8 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Set {content.OWNER_TEAM_DISPLAY_NAME} as owner of every table")
     add_glossary(metadata)
     print(f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary and linked its terms to the columns")
-    add_lineage(metadata)
     add_domain_and_data_product(metadata)
+    add_lineage(metadata)
     print(
         f"Added the {content.DOMAIN_DISPLAY_NAME} domain and the"
         f" {content.DATA_PRODUCT_DISPLAY_NAME} data product"

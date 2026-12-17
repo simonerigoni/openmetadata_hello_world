@@ -19,6 +19,10 @@ The catalog script:
 - **Adds a glossary** with the business terms of the shop, like `Customer` and `Revenue`, and links every term to the columns it describes.
 - **Runs the profiler**, so OpenMetadata shows the statistics of every column.
 - **Adds data quality tests** and runs them: no null `customers.email`, unique `orders.order_id` and positive `orders.amount`.
+- **Adds a data contract** to `orders`, with the columns it promises and a rule that it has an owner, and validates it.
+- **Adds a domain and a data product**: the `Sales` domain, and the `Shop analytics` data product with the two analytics tables.
+- **Searches** the columns tagged `PII.Sensitive` through the SDK, and prints them.
+- **Reads the version history** of `customers`, and prints what changed in every version.
 
 ```mermaid
 flowchart LR
@@ -50,7 +54,23 @@ This project uses Python 3.15 and the most important packages are:
 
 It is a Python package with the `src` layout, built with `uv_build`.
 
-The Docker images are pinned in `docker-compose.yml`: OpenMetadata 2.1.2 (server, Postgres, Elasticsearch 9.3.0 and the Airflow ingestion), `postgres:18.7` for the shop and `mysql:8.4.13` for the analytics. The OpenMetadata part is the official [docker-compose-postgres.yml](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.2-release) of the 2.1.2 release, copied to `docker/openmetadata/` and included by `docker-compose.yml`. The only change is that its obsolete top-level `version:` attribute is removed. `docker-compose.yml` also gives the OpenMetadata server a longer healthcheck start period, so it has time to start on slower machines. To upgrade, copy the file of the new release and bump `openmetadata-ingestion` to the same version.
+The Docker images are pinned in `docker-compose.yml`: OpenMetadata 2.1.2 (server, Postgres, Elasticsearch 9.3.0 and the Airflow ingestion), `postgres:18.7` for the shop and `mysql:8.4.13` for the analytics. The OpenMetadata part is the official [docker-compose-postgres.yml](https://github.com/open-metadata/OpenMetadata/releases/tag/2.1.2-release) of the 2.1.2 release, copied to `docker/openmetadata/` and included by `docker-compose.yml`. The only change is that its obsolete top-level `version:` attribute is removed. `docker-compose.yml` also gives the OpenMetadata server a longer healthcheck start period, so it has time to start on slower machines. The official file also starts Airflow, which runs ingestion pipelines from the UI. This project does not use it, because it runs the ingestion, the profiler and the data quality tests in process with the SDK, so `docker-compose.yml` starts Airflow only with the `airflow` profile: `docker compose --profile airflow up -d`. Without Airflow, ingestion pipelines cannot be run from the UI. To upgrade, copy the file of the new release and bump `openmetadata-ingestion` to the same version.
+
+## Project structure
+
+The package lives in `src/openmetadata_hello_world`, in the `src` layout:
+
+```text
+src/openmetadata_hello_world
+├── __main__.py          # the one command: starts Docker Compose, then seed, build_analytics and catalog
+├── config.py            # settings: the login info from .env, the rest as constants
+├── fake_data.py         # the fake customers, products and orders, made with Faker
+├── databases.py         # the tables and how to connect to the two databases
+├── seed.py              # loads the fake data into the Postgres shop database
+├── build_analytics.py   # builds the MySQL analytics tables from the shop tables
+├── catalog_content.py   # what the catalog adds: descriptions, tags, glossary, lineage, tests, contract, domain
+└── catalog.py           # catalogs both databases in OpenMetadata with the SDK
+```
 
 ## Data
 
@@ -174,22 +194,37 @@ If Docker is not installed or not running, it stops straight away with a message
    uv run python -m openmetadata_hello_world.catalog
    ```
 
-   The SDK logs a lot. At the end the script prints the result of the data quality tests:
+   The SDK logs a lot. At the end the script prints the columns tagged `PII.Sensitive` that it found with the search, the version history of `customers`, and the result of the data quality tests and of the data contract:
 
    ```text
+   Search: 4 columns tagged PII.Sensitive:
+     shop_postgres.shop.public.customers.email
+     shop_postgres.shop.public.customers.first_name
+     shop_postgres.shop.public.customers.last_name
+     shop_postgres.shop.public.customers.phone
+   Versions of shop_postgres.shop.public.customers:
+     0.1: created
+     0.2: added description
+     ...
    Data quality tests:
      customers_email_not_null: Success
      orders_order_id_unique: Success
      orders_amount_positive: Success
+     orders_contract: Success
    Open http://localhost:8585 and log in as admin@open-metadata.org
    ```
 
-4. Open [http://localhost:8585](http://localhost:8585) and log in with the default admin, `admin@open-metadata.org` and password `admin`. Search for `customers`, or go to **Explore** > **Databases**, and open a table:
+   The versions depend on the history of the table, so they can be different.
+
+4. Open [http://localhost:8585](http://localhost:8585) and log in as `OPENMETADATA_ADMIN_EMAIL`, with the password `OPENMETADATA_ADMIN_PASSWORD` in `.env`. Search for `customers`, or go to **Explore** > **Databases**, and open a table:
    - **Columns** has the descriptions and the `PII.Sensitive` tags, and the owner is at the top.
    - **Lineage** shows where the table comes from or goes to.
    - **Data Observability** > **Data Quality** has the tests and their results.
    - **Data Observability** > **Column Profile** has the statistics of every column, like the number of distinct values and of nulls.
    - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Govern** > **Glossary** > **Shop** lists all the terms.
+   - **Contract** of `orders` has the data contract and the result of its validation.
+   - **Domains** at the top of `daily_sales` and `customer_stats` shows `Sales`. **Data Marketplace** > **Data Products** > **Shop analytics** has the two analytics tables in its **Assets** tab.
+   - The version at the top right of a table opens its version history.
 
 All the steps can be run again: the seed and the analytics job recreate their tables, and the catalog updates what is already there. To see a test fail, empty an email and run the catalog again:
 
@@ -198,7 +233,7 @@ docker exec shop_db psql -U shop -d shop -c "UPDATE customers SET email = NULL W
 uv run python -m openmetadata_hello_world.catalog
 ```
 
-`customers_email_not_null` is now `Failed`. Run the seed again to fix it. `docker compose down` stops everything, and `docker compose down -v` also deletes the data.
+`customers_email_not_null` is now `Failed`. Run the seed again to fix it.
 
 Other useful commands:
 
@@ -210,9 +245,23 @@ Other useful commands:
 | `uv run python -m openmetadata_hello_world.databases` | Prints the connection URLs, without the passwords, and the columns of every table |
 | `uv run python -m openmetadata_hello_world.catalog_content` | Prints the tables, the lineage, the tests and the glossary terms that the catalog adds |
 
+### Troubleshooting
+
+- **Docker is not installed or not running**: the one command stops straight away with a message that says so. Start Docker Desktop and try again.
+- **OpenMetadata needs memory**: give Docker about 6 GB of memory. With less, the OpenMetadata server can stop or stay unhealthy.
+- **A port is already used**: the project uses port 8585 for OpenMetadata, 5433 for the shop database and 3306 for the analytics database. If another program, like a local MySQL on port 3306, already uses one of them, Docker Compose cannot start that container. Stop the other program, or change the port on the left side of `ports` in `docker-compose.yml` and the same port in `config.py`.
+- **The first start is slow**: it downloads the images, which takes a few minutes, and the OpenMetadata server needs a few minutes to start. `docker compose ps -a` shows the state of every container, and `docker compose logs openmetadata-server` shows why the server does not start.
+- **OpenMetadata refused the login**: check `OPENMETADATA_ADMIN_EMAIL` and `OPENMETADATA_ADMIN_PASSWORD` in `.env`.
+- **The databases keep an old user or password**: they only create their users and passwords the first time they start, on an empty volume. Delete the volumes with `docker compose down -v` and start again.
+- **The row count of the column profile is -1**: the profiler reads the row count from the statistics of Postgres, which are not there yet just after the seed recreates the tables. It is right after a later run, or after `docker exec shop_db psql -U shop -d shop -c "ANALYZE"`.
+
+### Clean up
+
+`docker compose down` stops and removes the containers, and keeps the data in the Docker volumes. `docker compose down -v` also deletes the volumes, with the data of OpenMetadata and of the two databases. To also remove the Airflow container, if it was started, use `docker compose --profile airflow down`.
+
 ## Results
 
-The first three screenshots come from a run of the steps above against OpenMetadata 2.1.1, the last two from a run against OpenMetadata 2.1.2.
+The screenshots come from a run of the steps above against OpenMetadata 2.1.2.
 
 The `customers` table with its description, the `Data Team` owner and the `PII.Sensitive` tag on the email:
 
@@ -233,6 +282,14 @@ The column profile of `orders`, with the row count and the statistics of every c
 The `Shop` glossary with its five business terms:
 
 ![The Shop glossary in OpenMetadata](images/glossary.png)
+
+The data contract of `orders`, with its columns and the result of the schema validation:
+
+![The data contract of orders in OpenMetadata](images/data-contract.png)
+
+The `Shop analytics` data product of the `Sales` domain, with its two analytics tables:
+
+![The Shop analytics data product in OpenMetadata](images/data-product.png)
 
 ## List of activities
 

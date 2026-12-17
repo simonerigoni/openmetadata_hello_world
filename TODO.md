@@ -32,3 +32,10 @@ Overview of the status of the tasks of this project.
 - [x] Glossary with the business terms of the shop, like revenue and customer, linked to the columns
 - [x] Profiler, so OpenMetadata shows the statistics of every column
 - [x] Upgrade to OpenMetadata 2.1.2
+- [x] Clear error messages when a step fails
+- [x] Start the Airflow container only with the `airflow` profile
+- [x] Data contract for the `orders` table, with its validation
+- [x] Sales domain and Shop analytics data product
+- [x] Search the columns tagged `PII.Sensitive` through the SDK
+- [x] Version history of the `customers` table
+- [x] Project structure, troubleshooting and clean up in the README, and new screenshots from OpenMetadata 2.1.2
