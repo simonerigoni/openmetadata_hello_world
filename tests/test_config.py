@@ -33,13 +33,19 @@ CONSTANTS = [
     "LAST_ORDER_DATE",
 ]
 # Printed only as `X is set = True/False`, never with their value.
-SECRETS = ["SHOP_DB_PASSWORD", "ANALYTICS_DB_PASSWORD", "OPENMETADATA_ADMIN_PASSWORD"]
+SECRETS = [
+    "SHOP_DB_PASSWORD",
+    "ANALYTICS_DB_PASSWORD",
+    "ANALYTICS_DB_ROOT_PASSWORD",
+    "OPENMETADATA_ADMIN_PASSWORD",
+]
 # The login info, read from .env
 LOGIN_INFO = [
     "SHOP_DB_USER",
     "SHOP_DB_PASSWORD",
     "ANALYTICS_DB_USER",
     "ANALYTICS_DB_PASSWORD",
+    "ANALYTICS_DB_ROOT_PASSWORD",
     "OPENMETADATA_ADMIN_EMAIL",
     "OPENMETADATA_ADMIN_PASSWORD",
 ]
@@ -103,6 +109,7 @@ def test_login_info_comes_from_the_env_file(project: Path) -> None:
     (project / ".env").write_text(
         "SHOP_DB_USER=shop_user\nSHOP_DB_PASSWORD=shop_pw\n"
         "ANALYTICS_DB_USER=analytics_user\nANALYTICS_DB_PASSWORD=analytics_pw\n"
+        "ANALYTICS_DB_ROOT_PASSWORD=analytics_root_pw\n"
         "OPENMETADATA_ADMIN_EMAIL=me@example.com\nOPENMETADATA_ADMIN_PASSWORD=me_pw\n",
         encoding="utf-8",
     )
@@ -112,6 +119,7 @@ def test_login_info_comes_from_the_env_file(project: Path) -> None:
         "shop_pw",
         "analytics_user",
         "analytics_pw",
+        "analytics_root_pw",
         "me@example.com",
         "me_pw",
     ]
@@ -179,7 +187,7 @@ def test_login_info_comes_from_the_environment_when_env_is_set(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """In CI, ENV=github and no .env: the login info is read from the environment as it is."""
-    values = ["u1", "p1", "u2", "p2", "ci@example.com", "p3"]
+    values = ["u1", "p1", "u2", "p2", "r2", "ci@example.com", "p3"]
     for name, value in zip(LOGIN_INFO, values, strict=True):
         monkeypatch.setenv(name, value)
     monkeypatch.setenv("ENV", "github")

@@ -5,7 +5,7 @@
 | src/openmetadata\_hello\_world/build\_analytics.py |       42 |        0 |     100% |
 | src/openmetadata\_hello\_world/catalog.py          |      261 |        0 |     100% |
 | src/openmetadata\_hello\_world/catalog\_content.py |       55 |        0 |     100% |
-| src/openmetadata\_hello\_world/config.py           |       59 |        0 |     100% |
+| src/openmetadata\_hello\_world/config.py           |       61 |        0 |     100% |
 | src/openmetadata\_hello\_world/databases.py        |       31 |        0 |     100% |
 | src/openmetadata\_hello\_world/fake\_data.py       |       49 |        0 |     100% |
 | src/openmetadata\_hello\_world/seed.py             |       18 |        0 |     100% |
@@ -20,4 +20,4 @@
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
 | tests/test\_main.py                                |      131 |        0 |     100% |
 | tests/test\_seed.py                                |       40 |        0 |     100% |
-| **TOTAL**                                          | **1578** |    **0** | **100%** |
+| **TOTAL**                                          | **1580** |    **0** | **100%** |

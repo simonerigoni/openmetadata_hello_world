@@ -56,6 +56,8 @@ ANALYTICS_DB_PORT = 3306
 ANALYTICS_DB_NAME = "analytics"
 ANALYTICS_DB_USER = os.getenv("ANALYTICS_DB_USER")
 ANALYTICS_DB_PASSWORD = os.getenv("ANALYTICS_DB_PASSWORD")
+# Only used by Docker Compose for the MySQL container
+ANALYTICS_DB_ROOT_PASSWORD = os.getenv("ANALYTICS_DB_ROOT_PASSWORD")
 
 # The OpenMetadata server and its default admin, see docker/openmetadata.
 OPENMETADATA_URL = "http://localhost:8585"
@@ -94,6 +96,7 @@ if __name__ == "__main__":
     # Never print the passwords, only whether they are set
     print(f"SHOP_DB_PASSWORD is set = {bool(SHOP_DB_PASSWORD)}")
     print(f"ANALYTICS_DB_PASSWORD is set = {bool(ANALYTICS_DB_PASSWORD)}")
+    print(f"ANALYTICS_DB_ROOT_PASSWORD is set = {bool(ANALYTICS_DB_ROOT_PASSWORD)}")
     print(f"OPENMETADATA_ADMIN_PASSWORD is set = {bool(OPENMETADATA_ADMIN_PASSWORD)}")
 else:
     pass
