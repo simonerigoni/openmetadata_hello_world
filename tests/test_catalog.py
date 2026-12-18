@@ -21,6 +21,7 @@ from metadata.generated.schema.entity.applications.configuration.internal.search
 # Renamed, so pytest does not take it for a class of tests
 from metadata.generated.schema.tests.testCase import TestCase as OmTestCase
 from metadata.generated.schema.type.basic import Uuid
+from metadata.ingestion.ometa.client import APIError
 from metadata.ingestion.ometa.ometa_api import OpenMetadata
 
 from openmetadata_hello_world import catalog, config
@@ -701,6 +702,56 @@ def test_index_service_lineage_gives_up_after_the_timeout(monkeypatch: pytest.Mo
     monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
     assert catalog.index_service_lineage(cast(OpenMetadata, FakeSearch(lag=100))) == []
+
+
+def api_error(status_code: int) -> APIError:
+    """An APIError with the HTTP status code the SDK attaches to failed requests."""
+    return APIError(
+        {"code": status_code, "message": f"HTTP {status_code}"},
+        SimpleNamespace(response=SimpleNamespace(status_code=status_code)),
+    )
+
+
+def test_index_service_lineage_waits_when_search_indexing_is_already_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The server answers 409 Conflict when a search indexing run is already going, for example
+    the scheduled one or Run now in the UI. That run also updates the service lineage.
+    """
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    search = FakeSearch(lag=1)
+
+    def conflict(path: str, json: Any) -> None:
+        search.posts.append((path, json))
+        raise api_error(409)
+
+    monkeypatch.setattr(search, "post", conflict)
+    assert catalog.index_service_lineage(cast(OpenMetadata, search)) == [
+        f"{content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}"
+    ]
+
+
+def test_index_service_lineage_keeps_other_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    search = FakeSearch()
+
+    def forbidden(path: str, json: Any) -> None:
+        raise api_error(403)
+
+    monkeypatch.setattr(search, "post", forbidden)
+    with pytest.raises(APIError):
+        catalog.index_service_lineage(cast(OpenMetadata, search))
+
+
+def test_index_service_lineage_warns_when_the_service_lineage_does_not_appear(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
+    assert catalog.index_service_lineage(cast(OpenMetadata, FakeSearch(lag=100))) == []
+    assert capsys.readouterr().out.splitlines() == [
+        "Warning: the Service Lineage is not indexed yet. In the UI, go to Settings >"
+        " Applications > Search Indexing and click Run now."
+    ]
 
 
 # Version history

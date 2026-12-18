@@ -54,6 +54,7 @@ from metadata.ingestion.models.table_metadata import ColumnDescription, ColumnTa
 
 # The client and the workflows are used through their modules, so the tests can replace them
 from metadata.ingestion.ometa import ometa_api
+from metadata.ingestion.ometa.client import APIError
 from metadata.workflow import data_quality, profiler
 from metadata.workflow import metadata as metadata_workflow
 
@@ -562,11 +563,22 @@ def index_service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
     The search indexing runs in the background after the trigger, so an empty answer is tried
     again for a while.
     """
-    metadata.client.post(f"/apps/trigger/{SEARCH_INDEXING_APP}", json=reindex_config())
+    try:
+        metadata.client.post(f"/apps/trigger/{SEARCH_INDEXING_APP}", json=reindex_config())
+    except APIError as error:
+        # 409 Conflict means a search indexing run is already going, so wait for it
+        if error.status_code != 409:
+            raise
     deadline = time.monotonic() + SEARCH_TIMEOUT_SECONDS
     while True:
         edges = service_lineage(metadata)
-        if edges or time.monotonic() >= deadline:
+        if edges:
+            return edges
+        if time.monotonic() >= deadline:
+            print(
+                "Warning: the Service Lineage is not indexed yet. In the UI, go to Settings >"
+                " Applications > Search Indexing and click Run now."
+            )
             return edges
         time.sleep(SEARCH_POLL_SECONDS)
 
