@@ -1,5 +1,5 @@
 # What the catalog says about the two databases: descriptions, PII, owner, lineage, tests,
-# glossary, data contract, domain and data product.
+# glossary and its term relationships, data contract, domain and data product.
 # Plain data, so it is easy to read and to change. catalog.py sends it to OpenMetadata.
 #
 # python -m openmetadata_hello_world.catalog_content

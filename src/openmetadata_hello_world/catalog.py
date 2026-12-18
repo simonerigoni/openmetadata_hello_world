@@ -1,5 +1,5 @@
 # Catalog the two databases in OpenMetadata: ingest them, describe them, tag the personal data,
-# give them an owner, add the glossary, add the domain and data product, draw the lineage, run
+# give them an owner, add the glossary and its term relationships, add the domain and data product, draw the lineage, run
 # the profiler, run the data quality tests, add and validate the data contract, search the PII
 # columns, read the version history and index the lineage between the services for search
 #
