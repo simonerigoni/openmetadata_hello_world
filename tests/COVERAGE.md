@@ -13,11 +13,11 @@
 | tests/conftest.py                                  |       17 |        0 |     100% |
 | tests/test\_build\_analytics.py                    |       55 |        0 |     100% |
 | tests/test\_catalog.py                             |      492 |        0 |     100% |
-| tests/test\_catalog\_content.py                    |       73 |        0 |     100% |
+| tests/test\_catalog\_content.py                    |       74 |        0 |     100% |
 | tests/test\_compose.py                             |       51 |        0 |     100% |
 | tests/test\_config.py                              |       99 |        0 |     100% |
 | tests/test\_databases.py                           |       44 |        0 |     100% |
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
 | tests/test\_main.py                                |      138 |        0 |     100% |
 | tests/test\_seed.py                                |       52 |        0 |     100% |
-| **TOTAL**                                          | **1687** |    **0** | **100%** |
+| **TOTAL**                                          | **1688** |    **0** | **100%** |

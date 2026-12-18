@@ -200,12 +200,13 @@ GLOSSARY_TERMS = [
 
 # Relationships between the glossary terms, shown in Governance > Ontology Explorer.
 # Each one is (source term, relation type, target term). The relation types are the ones built
-# into OpenMetadata: "relatedTo" goes both ways, "calculatedFrom" points from the result to
-# what it is calculated from, and OpenMetadata adds the opposite "usedToCalculate" itself.
+# into OpenMetadata: "relatedTo" goes both ways, "partOf" points from the part to the whole,
+# and "calculatedFrom" points from the result to what it is calculated from. OpenMetadata adds
+# the opposite relations itself, "hasPart" and "usedToCalculate".
 GLOSSARY_TERM_RELATIONS = [
     ("Country", "relatedTo", "Customer"),
     ("Order", "relatedTo", "Customer"),
-    ("Order", "relatedTo", "Product"),
+    ("Product", "partOf", "Order"),
     ("Revenue", "calculatedFrom", "Order"),
 ]
 

@@ -284,7 +284,7 @@ The `Shop` glossary with its five business terms:
 
 ![The Shop glossary in OpenMetadata](images/glossary.png)
 
-The Ontology Explorer, with the relationships between the glossary terms: `Country`, `Customer`, `Order` and `Product` are related to each other, and `Revenue` is calculated from `Order`:
+The Ontology Explorer, with the relationships between the glossary terms: `Country` and `Order` are related to `Customer`, `Product` is part of `Order`, and `Revenue` is calculated from `Order`:
 
 ![The Ontology Explorer in OpenMetadata](images/ontology-explorer.png)
 

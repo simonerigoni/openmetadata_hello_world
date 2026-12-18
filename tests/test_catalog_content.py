@@ -108,11 +108,17 @@ def test_domain_holds_every_table_and_data_product_holds_the_analytics_tables() 
 def test_glossary_term_relations_link_existing_terms() -> None:
     names = {term.name for term in content.GLOSSARY_TERMS}
     assert len(content.GLOSSARY_TERM_RELATIONS) == 4
+    assert content.GLOSSARY_TERM_RELATIONS == [
+        ("Country", "relatedTo", "Customer"),
+        ("Order", "relatedTo", "Customer"),
+        ("Product", "partOf", "Order"),
+        ("Revenue", "calculatedFrom", "Order"),
+    ]
     linked = set()
     for source, relation_type, target in content.GLOSSARY_TERM_RELATIONS:
         assert source in names and target in names
         assert source != target
-        assert relation_type in {"relatedTo", "calculatedFrom"}
+        assert relation_type in {"relatedTo", "partOf", "calculatedFrom"}
         linked |= {source, target}
     # Every term has a relation, so Ontology Explorer shows no isolated term
     assert linked == names
