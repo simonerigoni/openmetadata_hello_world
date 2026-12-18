@@ -818,3 +818,20 @@ def test_table_versions_reads_the_history_of_the_customers_table(
     assert fake_om.named("get_list_entity_versions") == [
         uuid.uuid5(uuid.NAMESPACE_URL, content.CUSTOMERS)
     ]
+
+
+def test_python_dash_m_says_when_openmetadata_cannot_be_reached(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A refused connection is an error message that names the OpenMetadata server."""
+
+    def refused(request, timeout):
+        raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+    monkeypatch.setattr("urllib.request.urlopen", refused)
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("openmetadata_hello_world.catalog", run_name="__main__")
+    assert exit_info.value.code == 1
+    assert (
+        f"Error: Cannot reach OpenMetadata at {config.OPENMETADATA_URL}" in capsys.readouterr().err
+    )

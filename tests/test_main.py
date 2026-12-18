@@ -214,3 +214,19 @@ def test_a_failed_step_stops_with_a_clear_error(
     assert entry.main() == 1
     assert "Error: OpenMetadata refused the login" in capsys.readouterr().err
     assert steps == ["seed", "build_analytics"]
+
+
+def test_openmetadata_that_cannot_be_reached_is_named(
+    monkeypatch: pytest.MonkeyPatch, steps: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """When the catalog cannot connect to OpenMetadata, the error names the server."""
+    use(monkeypatch, FakeDocker(), FakeServer())
+
+    def refused() -> None:
+        raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+    monkeypatch.setattr(entry.catalog, "main", refused)
+    assert entry.main() == 1
+    assert (
+        f"Error: Cannot reach OpenMetadata at {config.OPENMETADATA_URL}" in capsys.readouterr().err
+    )

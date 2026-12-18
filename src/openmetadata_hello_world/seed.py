@@ -2,6 +2,8 @@
 #
 # python -m openmetadata_hello_world.seed
 
+import sys
+
 from sqlalchemy import Engine, text
 
 from openmetadata_hello_world import databases
@@ -46,4 +48,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # A database that is down is an error message, not a traceback
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)

@@ -126,7 +126,7 @@ def main() -> int:
     except Exception as error:
         # A refused login, a failed workflow or a database error is an error message,
         # not a traceback
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {catalog.error_message(error)}", file=sys.stderr)
         return 1
     print(
         f"\nDone. Open {config.OPENMETADATA_URL} and log in as {config.OPENMETADATA_ADMIN_EMAIL}"

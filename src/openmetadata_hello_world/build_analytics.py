@@ -2,6 +2,7 @@
 #
 # python -m openmetadata_hello_world.build_analytics
 
+import sys
 from collections import defaultdict
 from datetime import date
 from decimal import Decimal
@@ -110,4 +111,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # A database that is down is an error message, not a traceback
+        print(f"Error: {error}", file=sys.stderr)
+        sys.exit(1)

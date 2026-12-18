@@ -4,6 +4,7 @@ import runpy
 
 import pytest
 from sqlalchemy import Engine, event, func, select
+from sqlalchemy.exc import OperationalError
 
 from openmetadata_hello_world import config, databases
 from openmetadata_hello_world.fake_data import Shop
@@ -74,3 +75,21 @@ def test_seed_does_not_analyze_on_other_databases(shop_engine: Engine, shop: Sho
     statements = recorded_statements(shop_engine)
     seed(shop_engine, shop)
     assert not [s for s in statements if s.startswith("ANALYZE")]
+
+
+def test_python_dash_m_stops_with_a_clear_error_when_the_shop_database_is_down(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A database that is down is an error message, not a long traceback."""
+
+    def refused() -> Engine:
+        raise OperationalError("connect", None, Exception("Connection refused"))
+
+    monkeypatch.setattr(databases, "shop_engine", refused)
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("openmetadata_hello_world.seed", run_name="__main__")
+    assert exit_info.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.err.startswith("Error: ")
+    assert "Connection refused" in captured.err
+    assert "Traceback" not in captured.err
