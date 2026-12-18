@@ -390,6 +390,31 @@ def test_python_dash_m_runs_every_step(
     assert TOKEN not in output
 
 
+def test_run_reindexes_before_searching_pii_columns(
+    monkeypatch: pytest.MonkeyPatch, fake_om: FakeOpenMetadata
+) -> None:
+    """On a fresh server, column_search_index is empty until table search indexing runs."""
+    order: list[str] = []
+    monkeypatch.setattr(catalog, "login", lambda url, email, password: TOKEN)
+    monkeypatch.setattr(catalog, "ingest", lambda url, token: None)
+    monkeypatch.setattr(catalog, "client", lambda url, token: fake_om)
+    monkeypatch.setattr(catalog, "profile", lambda url, token: None)
+    monkeypatch.setattr(catalog, "run_data_quality", lambda md, url, token: {})
+
+    def record_reindex(md: OpenMetadata) -> list[str]:
+        order.append("reindex")
+        return [f"{content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}"]
+
+    def record_search(md: OpenMetadata) -> list[str]:
+        order.append("search_pii")
+        return ["customers.email"]
+
+    monkeypatch.setattr(catalog, "index_service_lineage", record_reindex)
+    monkeypatch.setattr(catalog, "search_pii_columns", record_search)
+    catalog.run(URL, "admin@example.com", "secret")
+    assert order == ["reindex", "search_pii"]
+
+
 def test_glossary_tag_label() -> None:
     label = catalog.glossary_tag_label("Revenue")
     assert label.tagFQN.root == f"{content.GLOSSARY}.Revenue"
@@ -672,9 +697,9 @@ def test_search_pii_columns_gives_up_after_the_timeout(monkeypatch: pytest.Monke
     assert catalog.search_pii_columns(cast(OpenMetadata, FakeSearch(lag=100))) == []
 
 
-def test_reindex_config_indexes_only_the_database_services() -> None:
+def test_reindex_config_indexes_database_services_and_tables() -> None:
     reindex_config = catalog.reindex_config()
-    assert reindex_config == {"entities": ["databaseService"]}
+    assert reindex_config == {"entities": ["databaseService", "table"]}
     # The same keys as the configuration of the app in the UI
     SearchIndexingApp.model_validate(reindex_config)
 

@@ -3,7 +3,7 @@
 | src/openmetadata\_hello\_world/\_\_init\_\_.py     |        0 |        0 |     100% |
 | src/openmetadata\_hello\_world/\_\_main\_\_.py     |       76 |        0 |     100% |
 | src/openmetadata\_hello\_world/build\_analytics.py |       42 |        0 |     100% |
-| src/openmetadata\_hello\_world/catalog.py          |      261 |        0 |     100% |
+| src/openmetadata\_hello\_world/catalog.py          |      262 |        0 |     100% |
 | src/openmetadata\_hello\_world/catalog\_content.py |       55 |        0 |     100% |
 | src/openmetadata\_hello\_world/config.py           |       61 |        0 |     100% |
 | src/openmetadata\_hello\_world/databases.py        |       31 |        0 |     100% |
@@ -12,7 +12,7 @@
 | tests/\_\_init\_\_.py                              |        0 |        0 |     100% |
 | tests/conftest.py                                  |       17 |        0 |     100% |
 | tests/test\_build\_analytics.py                    |       43 |        0 |     100% |
-| tests/test\_catalog.py                             |      451 |        0 |     100% |
+| tests/test\_catalog.py                             |      468 |        0 |     100% |
 | tests/test\_catalog\_content.py                    |       62 |        0 |     100% |
 | tests/test\_compose.py                             |       51 |        0 |     100% |
 | tests/test\_config.py                              |       99 |        0 |     100% |
@@ -20,4 +20,4 @@
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
 | tests/test\_main.py                                |      131 |        0 |     100% |
 | tests/test\_seed.py                                |       40 |        0 |     100% |
-| **TOTAL**                                          | **1580** |    **0** | **100%** |
+| **TOTAL**                                          | **1598** |    **0** | **100%** |

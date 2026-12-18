@@ -538,15 +538,17 @@ SEARCH_INDEXING_APP = "SearchIndexingApplication"
 
 
 def reindex_config() -> dict[str, Any]:
-    """The options of a search indexing run that rebuilds only the database services.
+    """The options of a search indexing run that rebuilds the database services and tables.
 
     The Service Lineage page reads the lineage between the services from their search documents,
-    which are not always up to date right after the table lineage is added. The two services are
-    reindexed in seconds, a full reindex takes minutes. The server builds the new index next to
-    the old one and swaps them at the end, so searching keeps working and running the catalog
+    which are not always up to date right after the table lineage is added. Reindexing tables
+    also builds column_search_index, which stays empty on a fresh server until table search
+    indexing runs, so the PII column search finds the tagged columns on the first run. Both
+    finish in a few seconds, a full reindex takes minutes. The server builds the new indices next
+    to the old ones and swaps them at the end, so searching keeps working and running the catalog
     again is fine.
     """
-    return {"entities": ["databaseService"]}
+    return {"entities": ["databaseService", "table"]}
 
 
 def service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
@@ -563,7 +565,7 @@ def service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
 
 
 def index_service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
-    """Reindex the database services, so the Service Lineage page shows them, and return its edges.
+    """Reindex the database services and tables, and return the edges of the Service Lineage page.
 
     The search indexing runs in the background after the trigger, so an empty answer is tried
     again for a while.
@@ -640,6 +642,9 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     profile(url, token)
     results = run_data_quality(metadata, url, token)
     results[content.CONTRACT_NAME] = add_data_contract(metadata)
+    # Reindex before searching: on a fresh server column_search_index is empty until table
+    # search indexing runs
+    service_edges = index_service_lineage(metadata)
     pii_columns = search_pii_columns(metadata)
     print(f"Search: {len(pii_columns)} columns tagged {content.PII_TAG}:")
     for column in pii_columns:
@@ -648,7 +653,7 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Versions of {content.CUSTOMERS}:")
     for line in versions:
         print(f"  {line}")
-    for edge in index_service_lineage(metadata):
+    for edge in service_edges:
         print(f"Service lineage: {edge}")
     return results
 

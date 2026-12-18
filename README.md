@@ -257,7 +257,7 @@ Other useful commands:
 - **The first start is slow**: it downloads the images, which takes a few minutes, and the OpenMetadata server needs a few minutes to start. `docker compose ps -a` shows the state of every container, and `docker compose logs openmetadata-server` shows why the server does not start.
 - **OpenMetadata refused the login**: check `OPENMETADATA_ADMIN_EMAIL` and `OPENMETADATA_ADMIN_PASSWORD` in `.env`.
 - **The databases keep an old user or password**: they only create their users and passwords the first time they start, on an empty volume. Delete the volumes with `docker compose down -v` and start again.
-- **Lineage in the menu on the left is empty**: the page reads the lineage between the services from the search index. The catalog reindexes the two database services at the end, so the page shows them. If it is still empty, go to **Settings** > **Applications** > **Search Indexing** and click **Run now**.
+- **Lineage in the menu on the left is empty**: the page reads the lineage between the services from the search index. The catalog reindexes the database services and tables at the end, so the page shows them. If it is still empty, go to **Settings** > **Applications** > **Search Indexing** and click **Run now**.
 
 ### Clean up
 
