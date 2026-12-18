@@ -21,6 +21,7 @@ from metadata.generated.schema.entity.applications.configuration.internal.search
 # Renamed, so pytest does not take it for a class of tests
 from metadata.generated.schema.tests.testCase import TestCase as OmTestCase
 from metadata.generated.schema.type.basic import Uuid
+from metadata.ingestion.ometa.client import APIError
 from metadata.ingestion.ometa.ometa_api import OpenMetadata
 
 from openmetadata_hello_world import catalog, config
@@ -389,6 +390,31 @@ def test_python_dash_m_runs_every_step(
     assert TOKEN not in output
 
 
+def test_run_reindexes_before_searching_pii_columns(
+    monkeypatch: pytest.MonkeyPatch, fake_om: FakeOpenMetadata
+) -> None:
+    """On a fresh server, column_search_index is empty until table search indexing runs."""
+    order: list[str] = []
+    monkeypatch.setattr(catalog, "login", lambda url, email, password: TOKEN)
+    monkeypatch.setattr(catalog, "ingest", lambda url, token: None)
+    monkeypatch.setattr(catalog, "client", lambda url, token: fake_om)
+    monkeypatch.setattr(catalog, "profile", lambda url, token: None)
+    monkeypatch.setattr(catalog, "run_data_quality", lambda md, url, token: {})
+
+    def record_reindex(md: OpenMetadata) -> list[str]:
+        order.append("reindex")
+        return [f"{content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}"]
+
+    def record_search(md: OpenMetadata) -> list[str]:
+        order.append("search_pii")
+        return ["customers.email"]
+
+    monkeypatch.setattr(catalog, "index_service_lineage", record_reindex)
+    monkeypatch.setattr(catalog, "search_pii_columns", record_search)
+    catalog.run(URL, "admin@example.com", "secret")
+    assert order == ["reindex", "search_pii"]
+
+
 def test_glossary_tag_label() -> None:
     label = catalog.glossary_tag_label("Revenue")
     assert label.tagFQN.root == f"{content.GLOSSARY}.Revenue"
@@ -506,6 +532,8 @@ def test_contract_request_has_the_schema_and_the_owner_rule() -> None:
     table_id = Uuid(uuid.uuid4())
     request = catalog.contract_request(table_id)
     assert request.name.root == content.CONTRACT_NAME
+    assert request.entityStatus is not None
+    assert request.entityStatus.value == "Approved"
     assert request.entity.id == table_id
     assert request.entity.type == "table"
     assert request.schema_ is not None
@@ -578,13 +606,13 @@ def test_add_domain_and_data_product_creates_both_and_adds_the_analytics_tables(
     ]
 
 
-def test_add_domain_and_data_product_puts_its_tables_in_the_domain_first(
+def test_add_domain_and_data_product_puts_every_table_in_the_domain_first(
     fake_om: FakeOpenMetadata, om: OpenMetadata
 ) -> None:
-    """A data product only accepts assets of its own domain."""
+    """All five tables belong to Sales, and a data product only accepts assets of its own domain."""
     catalog.add_domain_and_data_product(om)
     patched = fake_om.named("patch_domain")
-    assert [fqn for fqn, _ in patched] == content.DATA_PRODUCT_ASSETS
+    assert [fqn for fqn, _ in patched] == content.DOMAIN_ASSETS
     for _, domains in patched:
         assert [(d.id.root, d.type) for d in domains.root] == [(fake_om.domain_id, "domain")]
     names = [call for call, _ in fake_om.calls]
@@ -669,9 +697,9 @@ def test_search_pii_columns_gives_up_after_the_timeout(monkeypatch: pytest.Monke
     assert catalog.search_pii_columns(cast(OpenMetadata, FakeSearch(lag=100))) == []
 
 
-def test_reindex_config_indexes_only_the_database_services() -> None:
+def test_reindex_config_indexes_database_services_and_tables() -> None:
     reindex_config = catalog.reindex_config()
-    assert reindex_config == {"entities": ["databaseService"]}
+    assert reindex_config == {"entities": ["databaseService", "table"]}
     # The same keys as the configuration of the app in the UI
     SearchIndexingApp.model_validate(reindex_config)
 
@@ -701,6 +729,56 @@ def test_index_service_lineage_gives_up_after_the_timeout(monkeypatch: pytest.Mo
     monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
     monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
     assert catalog.index_service_lineage(cast(OpenMetadata, FakeSearch(lag=100))) == []
+
+
+def api_error(status_code: int) -> APIError:
+    """An APIError with the HTTP status code the SDK attaches to failed requests."""
+    return APIError(
+        {"code": status_code, "message": f"HTTP {status_code}"},
+        SimpleNamespace(response=SimpleNamespace(status_code=status_code)),
+    )
+
+
+def test_index_service_lineage_waits_when_search_indexing_is_already_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The server answers 409 Conflict when a search indexing run is already going, for example
+    the scheduled one or Run now in the UI. That run also updates the service lineage.
+    """
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    search = FakeSearch(lag=1)
+
+    def conflict(path: str, json: Any) -> None:
+        search.posts.append((path, json))
+        raise api_error(409)
+
+    monkeypatch.setattr(search, "post", conflict)
+    assert catalog.index_service_lineage(cast(OpenMetadata, search)) == [
+        f"{content.SHOP_SERVICE} -> {content.ANALYTICS_SERVICE}"
+    ]
+
+
+def test_index_service_lineage_keeps_other_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    search = FakeSearch()
+
+    def forbidden(path: str, json: Any) -> None:
+        raise api_error(403)
+
+    monkeypatch.setattr(search, "post", forbidden)
+    with pytest.raises(APIError):
+        catalog.index_service_lineage(cast(OpenMetadata, search))
+
+
+def test_index_service_lineage_warns_when_the_service_lineage_does_not_appear(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(catalog.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(catalog, "SEARCH_TIMEOUT_SECONDS", 0)
+    assert catalog.index_service_lineage(cast(OpenMetadata, FakeSearch(lag=100))) == []
+    assert capsys.readouterr().out.splitlines() == [
+        "Warning: the Service Lineage is not indexed yet. In the UI, go to Settings >"
+        " Applications > Search Indexing and click Run now."
+    ]
 
 
 # Version history

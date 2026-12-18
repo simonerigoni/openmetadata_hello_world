@@ -17,7 +17,7 @@ Overview of the status of the tasks of this project.
 ### Done ✓
 
 - [x] Project initialization
-- [x] Docker Compose with OpenMetadata 2.1.1 and the two databases
+- [x] Docker Compose with OpenMetadata 2.1.2 and the two databases
 - [x] Fake shop data with Faker in Postgres
 - [x] Analytics tables in MySQL built from the shop data
 - [x] Metadata ingestion of both databases with the OpenMetadata SDK
@@ -38,4 +38,5 @@ Overview of the status of the tasks of this project.
 - [x] Sales domain and Shop analytics data product
 - [x] Search the columns tagged `PII.Sensitive` through the SDK
 - [x] Version history of the `customers` table
-- [x] Project structure, troubleshooting and clean up in the README, and new screenshots from OpenMetadata 2.1.2
+- [x] Project structure, troubleshooting and clean up in the README, and AI-mode screenshots from OpenMetadata 2.1.2
+- [x] Automatic Service Lineage indexing through the Search Indexing API

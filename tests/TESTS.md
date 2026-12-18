@@ -14,14 +14,14 @@ From the root of the repository, after `uv sync`:
 ## Test files
 
 - `tests/test_build_analytics.py`: the daily sales have one row per day in date order and are empty without orders, the customer stats have every customer, the columns match the tables, and building writes both tables on in-memory SQLite databases.
-- `tests/test_catalog.py`: the login request, the workflow configs (validated with the SDK's own models), the tag, owner, glossary, lineage, data contract, domain and data product requests, the profiler workflow configs, the search of the columns tagged `PII.Sensitive`, the version history, the search indexing of the database services and the service lineage, and every step against a fake OpenMetadata client and fake workflows.
+- `tests/test_catalog.py`: the login request, the workflow configs (validated with the SDK's own models), the tag, owner, glossary, lineage, data contract, domain and data product requests, the profiler workflow configs, the search of the columns tagged `PII.Sensitive`, the version history, the search indexing of the database services and tables (including 409 conflict and timeout warning) and the service lineage, and every step against a fake OpenMetadata client and fake workflows.
 - `tests/test_catalog_content.py`: every description, PII tag, lineage column, test case and glossary term points to a column that exists.
 - `tests/test_compose.py`: `docker-compose.yml` reads the users and passwords from `.env`, every compose variable without a default is defined in `.env.example`, no compose file has the obsolete `version:` attribute, the server has its longer healthcheck start period, and the official OpenMetadata file is included.
 - `tests/test_config.py`: the constants, that a missing `.env` is an error that says to copy `.env.example`, that loading is skipped when `ENV` is set, that the login info comes from `.env`, that the shell environment wins over the file, that `.env.example` is committed and `.env` ignored, and that the passwords are never printed.
 - `tests/test_databases.py`: the connection URLs, the engines, the table names, that the columns match the fake data, that recreating the tables keeps one copy of the rows, and that the printed URLs have no passwords.
 - `tests/test_fake_data.py`: the fake data is the same for the same seed, the ids, emails, prices and amounts make sense and the orders cover the whole month.
 - `tests/test_main.py`: the one command checks Docker quietly, starts Docker Compose from the repository root and runs the three steps in order, waits for the server, and stops with a clear error when Docker is not installed or not running, when Compose fails and nothing answers, or when the server does not answer in time. Docker and HTTP are replaced by fakes.
-- `tests/test_seed.py`: seeding loads every table, keeps the values, and seeds the shop database when run as a module.
+- `tests/test_seed.py`: seeding loads every table, keeps the values, updates Postgres statistics with `ANALYZE`, and seeds the shop database when run as a module.
 
 Every module also has an `if __name__ == "__main__":` block, which is tested too.
 

@@ -1,5 +1,5 @@
-# What the catalog says about the two databases: descriptions, PII, owner, glossary, lineage,
-# tests and the data contract.
+# What the catalog says about the two databases: descriptions, PII, owner, lineage, tests,
+# glossary, data contract, domain and data product.
 # Plain data, so it is easy to read and to change. catalog.py sends it to OpenMetadata.
 #
 # python -m openmetadata_hello_world.catalog_content
@@ -227,11 +227,12 @@ OWNER_RULE_DESCRIPTION = "The table must have an owner."
 OWNER_RULE = '{"and":[{"some":[{"var":"owners"},{"!=":[{"var":"fullyQualifiedName"},null]}]}]}'
 
 
-# Domain and data product: the Sales domain groups the data of the shop, and the Shop analytics
-# data product holds the two analytics tables.
+# Domain and data product: the Sales domain groups all five tables of the shop and its
+# analytics, and the Shop analytics data product holds the two analytics tables.
 DOMAIN = "sales"
 DOMAIN_DISPLAY_NAME = "Sales"
 DOMAIN_DESCRIPTION = "The data of the shop and of its analytics."
+DOMAIN_ASSETS = [CUSTOMERS, PRODUCTS, ORDERS, DAILY_SALES, CUSTOMER_STATS]
 DATA_PRODUCT = "shop_analytics"
 DATA_PRODUCT_DISPLAY_NAME = "Shop analytics"
 DATA_PRODUCT_DESCRIPTION = "The analytics tables built from the shop data."

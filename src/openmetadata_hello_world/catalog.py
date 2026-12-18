@@ -1,6 +1,7 @@
 # Catalog the two databases in OpenMetadata: ingest them, describe them, tag the personal data,
-# give them an owner, add the glossary, draw the lineage, run the profiler, run the data
-# quality tests and index the lineage between the services for search
+# give them an owner, add the glossary, add the domain and data product, draw the lineage, run
+# the profiler, run the data quality tests, add and validate the data contract, search the PII
+# columns, read the version history and index the lineage between the services for search
 #
 # python -m openmetadata_hello_world.catalog
 
@@ -49,11 +50,13 @@ from metadata.generated.schema.type.entityLineage import (
 )
 from metadata.generated.schema.type.entityReference import EntityReference
 from metadata.generated.schema.type.entityReferenceList import EntityReferenceList
+from metadata.generated.schema.type.status import EntityStatus
 from metadata.generated.schema.type.tagLabel import LabelType, State, TagFQN, TagLabel, TagSource
 from metadata.ingestion.models.table_metadata import ColumnDescription, ColumnTag
 
 # The client and the workflows are used through their modules, so the tests can replace them
 from metadata.ingestion.ometa import ometa_api
+from metadata.ingestion.ometa.client import APIError
 from metadata.workflow import data_quality, profiler
 from metadata.workflow import metadata as metadata_workflow
 
@@ -293,6 +296,8 @@ def contract_request(table_id: Uuid) -> CreateDataContractRequest:
             "name": content.CONTRACT_NAME,
             "displayName": content.CONTRACT_DISPLAY_NAME,
             "description": content.CONTRACT_DESCRIPTION,
+            # Without entityStatus the server leaves the contract as Unprocessed
+            "entityStatus": EntityStatus.Approved,
             "entity": EntityReference(id=table_id, type="table"),
             "schema": columns,
             "semantics": [
@@ -485,16 +490,17 @@ def add_data_contract(metadata: ometa_api.OpenMetadata) -> str:
 
 
 def add_domain_and_data_product(metadata: ometa_api.OpenMetadata) -> None:
-    """Create the Sales domain and the Shop analytics data product with the analytics tables."""
+    """Create the Sales domain with every table, and the Shop analytics data product."""
     domain = metadata.create_or_update(domain_request())
     metadata.create_or_update(data_product_request())
-    # A data product only accepts assets of its own domain
+    # Every table belongs to Sales, and a data product only accepts assets of its own domain
     domains = EntityReferenceList(root=[EntityReference(id=domain.id, type="domain")])
     assets = []
-    for fqn in content.DATA_PRODUCT_ASSETS:
+    for fqn in content.DOMAIN_ASSETS:
         table = get_table(metadata, fqn)
         metadata.patch_domain(entity=Table, source=table, domains=domains)
-        assets.append(EntityReference(id=table.id, type="table"))
+        if fqn in content.DATA_PRODUCT_ASSETS:
+            assets.append(EntityReference(id=table.id, type="table"))
     # Adding the same tables again changes nothing, so running the catalog again is fine
     metadata.add_assets_to_data_product(content.DATA_PRODUCT, assets)
 
@@ -532,15 +538,17 @@ SEARCH_INDEXING_APP = "SearchIndexingApplication"
 
 
 def reindex_config() -> dict[str, Any]:
-    """The options of a search indexing run that rebuilds only the database services.
+    """The options of a search indexing run that rebuilds the database services and tables.
 
     The Service Lineage page reads the lineage between the services from their search documents,
-    which are not always up to date right after the table lineage is added. The two services are
-    reindexed in seconds, a full reindex takes minutes. The server builds the new index next to
-    the old one and swaps them at the end, so searching keeps working and running the catalog
+    which are not always up to date right after the table lineage is added. Reindexing tables
+    also builds column_search_index, which stays empty on a fresh server until table search
+    indexing runs, so the PII column search finds the tagged columns on the first run. Both
+    finish in a few seconds, a full reindex takes minutes. The server builds the new indices next
+    to the old ones and swaps them at the end, so searching keeps working and running the catalog
     again is fine.
     """
-    return {"entities": ["databaseService"]}
+    return {"entities": ["databaseService", "table"]}
 
 
 def service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
@@ -557,16 +565,27 @@ def service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
 
 
 def index_service_lineage(metadata: ometa_api.OpenMetadata) -> list[str]:
-    """Reindex the database services, so the Service Lineage page shows them, and return its edges.
+    """Reindex the database services and tables, and return the edges of the Service Lineage page.
 
     The search indexing runs in the background after the trigger, so an empty answer is tried
     again for a while.
     """
-    metadata.client.post(f"/apps/trigger/{SEARCH_INDEXING_APP}", json=reindex_config())
+    try:
+        metadata.client.post(f"/apps/trigger/{SEARCH_INDEXING_APP}", json=reindex_config())
+    except APIError as error:
+        # 409 Conflict means a search indexing run is already going, so wait for it
+        if error.status_code != 409:
+            raise
     deadline = time.monotonic() + SEARCH_TIMEOUT_SECONDS
     while True:
         edges = service_lineage(metadata)
-        if edges or time.monotonic() >= deadline:
+        if edges:
+            return edges
+        if time.monotonic() >= deadline:
+            print(
+                "Warning: the Service Lineage is not indexed yet. In the UI, go to Settings >"
+                " Applications > Search Indexing and click Run now."
+            )
             return edges
         time.sleep(SEARCH_POLL_SECONDS)
 
@@ -623,6 +642,9 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     profile(url, token)
     results = run_data_quality(metadata, url, token)
     results[content.CONTRACT_NAME] = add_data_contract(metadata)
+    # Reindex before searching: on a fresh server column_search_index is empty until table
+    # search indexing runs
+    service_edges = index_service_lineage(metadata)
     pii_columns = search_pii_columns(metadata)
     print(f"Search: {len(pii_columns)} columns tagged {content.PII_TAG}:")
     for column in pii_columns:
@@ -631,7 +653,7 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     print(f"Versions of {content.CUSTOMERS}:")
     for line in versions:
         print(f"  {line}")
-    for edge in index_service_lineage(metadata):
+    for edge in service_edges:
         print(f"Service lineage: {edge}")
     return results
 

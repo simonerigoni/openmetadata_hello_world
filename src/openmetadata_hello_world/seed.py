@@ -2,7 +2,7 @@
 #
 # python -m openmetadata_hello_world.seed
 
-from sqlalchemy import Engine
+from sqlalchemy import Engine, text
 
 from openmetadata_hello_world import databases
 from openmetadata_hello_world.fake_data import Shop, make_shop
@@ -19,6 +19,21 @@ def seed(engine: Engine, shop: Shop) -> None:
             databases.ORDERS: shop.orders,
         },
     )
+    analyze(engine)
+
+
+def analyze(engine: Engine) -> None:
+    """Update the statistics of the shop tables in Postgres.
+
+    The profiler reads the row count from those statistics, which are missing just after the
+    tables are recreated, and then shows -1 rows. Other databases, like the SQLite of the tests,
+    do not need this.
+    """
+    if engine.dialect.name != "postgresql":
+        return
+    with engine.begin() as connection:
+        for table in databases.SHOP.tables.values():
+            connection.execute(text(f"ANALYZE {table.name}"))
 
 
 def main() -> None:

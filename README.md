@@ -20,7 +20,7 @@ The catalog script:
 - **Runs the profiler**, so OpenMetadata shows the statistics of every column.
 - **Adds data quality tests** and runs them: no null `customers.email`, unique `orders.order_id` and positive `orders.amount`.
 - **Adds a data contract** to `orders`, with the columns it promises and a rule that it has an owner, and validates it.
-- **Adds a domain and a data product**: the `Sales` domain, and the `Shop analytics` data product with the two analytics tables.
+- **Adds a domain and a data product**: the `Sales` domain for all five tables, and the `Shop analytics` data product with the two analytics tables.
 - **Searches** the columns tagged `PII.Sensitive` through the SDK, and prints them.
 - **Reads the version history** of `customers`, and prints what changed in every version.
 - **Indexes the lineage between the services** for search, so the **Lineage** page shows `shop_postgres` and `analytics_mysql` linked, and prints it.
@@ -225,7 +225,7 @@ If Docker is not installed or not running, it stops straight away with a message
    - **Data Observability** > **Column Profile** has the statistics of every column, like the number of distinct values and of nulls.
    - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Governance** > **Glossary** > **Shop** lists all the terms.
    - **Contract** of `orders` has the data contract and the result of its validation.
-   - **Domains** at the top of `daily_sales` and `customer_stats` shows `Sales`. **Marketplace** > **Data Products** > **Shop analytics** has the two analytics tables in its **Assets** tab.
+   - **Domains** at the top of every table shows `Sales`. **Marketplace** > **Data Products** > **Shop analytics** has the two analytics tables in its **Assets** tab.
    - The version at the top right of a table opens its version history.
 
    **Lineage** in the menu on the left shows the lineage between the two database services, from `shop_postgres` to `analytics_mysql`.
@@ -257,8 +257,7 @@ Other useful commands:
 - **The first start is slow**: it downloads the images, which takes a few minutes, and the OpenMetadata server needs a few minutes to start. `docker compose ps -a` shows the state of every container, and `docker compose logs openmetadata-server` shows why the server does not start.
 - **OpenMetadata refused the login**: check `OPENMETADATA_ADMIN_EMAIL` and `OPENMETADATA_ADMIN_PASSWORD` in `.env`.
 - **The databases keep an old user or password**: they only create their users and passwords the first time they start, on an empty volume. Delete the volumes with `docker compose down -v` and start again.
-- **Lineage in the menu on the left is empty**: the page reads the lineage between the services from the search index. The catalog reindexes the two database services at the end, so the page shows them. If it is still empty, go to **Settings** > **Applications** > **Search Indexing** and click **Run now**.
-- **The row count of the column profile is -1**: the profiler reads the row count from the statistics of Postgres, which are not there yet just after the seed recreates the tables. It is right after a later run, or after `docker exec shop_db psql -U shop -d shop -c "ANALYZE"`.
+- **Lineage in the menu on the left is empty**: the page reads the lineage between the services from the search index. The catalog reindexes the database services and tables at the end, so the page shows them. If it is still empty, go to **Settings** > **Applications** > **Search Indexing** and click **Run now**.
 
 ### Clean up
 
@@ -275,6 +274,10 @@ The `customers` table with its description, the `Data Team` owner and the `PII.S
 The lineage of `customer_stats`, which comes from `orders` and `customers`:
 
 ![The lineage of customer_stats in OpenMetadata](images/lineage.png)
+
+The lineage between the two database services on the **Lineage** page, with the three edges from `shop_postgres` to `analytics_mysql`:
+
+![The service lineage in OpenMetadata](images/service-lineage.png)
 
 The data quality tests of `orders`:
 
