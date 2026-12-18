@@ -658,6 +658,21 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     return results
 
 
+def error_message(error: Exception) -> str:
+    """The message of an error. A refused connection names the OpenMetadata server.
+
+    urllib raises URLError, and the SDK raises the ConnectionError of requests. Both are
+    OSErrors, and so is a timeout. An HTTPError is a URLError too, but it means the server
+    answered, so it keeps its own message.
+    """
+    if isinstance(error, OSError) and not isinstance(error, urllib.error.HTTPError):
+        return (
+            f"Cannot reach OpenMetadata at {config.OPENMETADATA_URL}. Check that it is running"
+            " with `docker compose ps`."
+        )
+    return str(error)
+
+
 def main() -> None:
     results = run(
         config.OPENMETADATA_URL,
@@ -676,5 +691,5 @@ if __name__ == "__main__":
         main()
     except Exception as error:
         # A refused login or a failed step is an error message, not a traceback
-        print(f"Error: {error}", file=sys.stderr)
+        print(f"Error: {error_message(error)}", file=sys.stderr)
         sys.exit(1)
