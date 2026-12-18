@@ -69,7 +69,7 @@ src/openmetadata_hello_world
 ├── databases.py         # the tables and how to connect to the two databases
 ├── seed.py              # loads the fake data into the Postgres shop database
 ├── build_analytics.py   # builds the MySQL analytics tables from the shop tables
-├── catalog_content.py   # what the catalog adds: descriptions, tags, glossary, lineage, tests, contract, domain
+├── catalog_content.py   # what the catalog adds: descriptions, tags, glossary and its term relationships, lineage, tests, contract, domain
 └── catalog.py           # catalogs both databases in OpenMetadata with the SDK
 ```
 

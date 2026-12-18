@@ -40,3 +40,4 @@ Overview of the status of the tasks of this project.
 - [x] Version history of the `customers` table
 - [x] Project structure, troubleshooting and clean up in the README, and AI-mode screenshots from OpenMetadata 2.1.2
 - [x] Automatic Service Lineage indexing through the Search Indexing API
+- [x] Relationships between the glossary terms, shown in the Ontology Explorer
