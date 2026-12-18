@@ -3,8 +3,8 @@
 | src/openmetadata\_hello\_world/\_\_init\_\_.py     |        0 |        0 |     100% |
 | src/openmetadata\_hello\_world/\_\_main\_\_.py     |       76 |        0 |     100% |
 | src/openmetadata\_hello\_world/build\_analytics.py |       47 |        0 |     100% |
-| src/openmetadata\_hello\_world/catalog.py          |      266 |        0 |     100% |
-| src/openmetadata\_hello\_world/catalog\_content.py |       55 |        0 |     100% |
+| src/openmetadata\_hello\_world/catalog.py          |      272 |        0 |     100% |
+| src/openmetadata\_hello\_world/catalog\_content.py |       58 |        0 |     100% |
 | src/openmetadata\_hello\_world/config.py           |       61 |        0 |     100% |
 | src/openmetadata\_hello\_world/databases.py        |       31 |        0 |     100% |
 | src/openmetadata\_hello\_world/fake\_data.py       |       49 |        0 |     100% |
@@ -12,12 +12,12 @@
 | tests/\_\_init\_\_.py                              |        0 |        0 |     100% |
 | tests/conftest.py                                  |       17 |        0 |     100% |
 | tests/test\_build\_analytics.py                    |       55 |        0 |     100% |
-| tests/test\_catalog.py                             |      476 |        0 |     100% |
-| tests/test\_catalog\_content.py                    |       62 |        0 |     100% |
+| tests/test\_catalog.py                             |      492 |        0 |     100% |
+| tests/test\_catalog\_content.py                    |       73 |        0 |     100% |
 | tests/test\_compose.py                             |       51 |        0 |     100% |
 | tests/test\_config.py                              |       99 |        0 |     100% |
 | tests/test\_databases.py                           |       44 |        0 |     100% |
 | tests/test\_fake\_data.py                          |       49 |        0 |     100% |
 | tests/test\_main.py                                |      138 |        0 |     100% |
 | tests/test\_seed.py                                |       52 |        0 |     100% |
-| **TOTAL**                                          | **1651** |    **0** | **100%** |
+| **TOTAL**                                          | **1687** |    **0** | **100%** |
