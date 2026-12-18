@@ -3,7 +3,7 @@
 import runpy
 
 import pytest
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, event, func, select
 
 from openmetadata_hello_world import config, databases
 from openmetadata_hello_world.fake_data import Shop
@@ -42,3 +42,35 @@ def test_python_dash_m_seeds_the_shop_database(
         f"Seeded the shop database: {config.CUSTOMERS} customers, {config.PRODUCTS} products"
         f" and {config.ORDERS} orders"
     ]
+
+
+def recorded_statements(engine: Engine) -> list[str]:
+    """The SQL statements run on the engine from now on."""
+    statements: list[str] = []
+
+    def record(connection, cursor, statement, parameters, context, executemany) -> None:
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", record)
+    return statements
+
+
+def test_seed_updates_the_statistics_of_the_shop_tables_on_postgres(
+    monkeypatch: pytest.MonkeyPatch, shop_engine: Engine, shop: Shop
+) -> None:
+    """The profiler reads the row count from the statistics of Postgres, which are missing just
+    after the seed recreates the tables, so the seed updates them."""
+    statements = recorded_statements(shop_engine)
+    monkeypatch.setattr(shop_engine.dialect, "name", "postgresql")
+    seed(shop_engine, shop)
+    assert [s for s in statements if s.startswith("ANALYZE")] == [
+        "ANALYZE customers",
+        "ANALYZE products",
+        "ANALYZE orders",
+    ]
+
+
+def test_seed_does_not_analyze_on_other_databases(shop_engine: Engine, shop: Shop) -> None:
+    statements = recorded_statements(shop_engine)
+    seed(shop_engine, shop)
+    assert not [s for s in statements if s.startswith("ANALYZE")]
