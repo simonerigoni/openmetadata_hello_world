@@ -49,6 +49,7 @@ from metadata.generated.schema.type.entityLineage import (
 )
 from metadata.generated.schema.type.entityReference import EntityReference
 from metadata.generated.schema.type.entityReferenceList import EntityReferenceList
+from metadata.generated.schema.type.status import EntityStatus
 from metadata.generated.schema.type.tagLabel import LabelType, State, TagFQN, TagLabel, TagSource
 from metadata.ingestion.models.table_metadata import ColumnDescription, ColumnTag
 
@@ -294,6 +295,8 @@ def contract_request(table_id: Uuid) -> CreateDataContractRequest:
             "name": content.CONTRACT_NAME,
             "displayName": content.CONTRACT_DISPLAY_NAME,
             "description": content.CONTRACT_DESCRIPTION,
+            # Without entityStatus the server leaves the contract as Unprocessed
+            "entityStatus": EntityStatus.Approved,
             "entity": EntityReference(id=table_id, type="table"),
             "schema": columns,
             "semantics": [
@@ -486,16 +489,17 @@ def add_data_contract(metadata: ometa_api.OpenMetadata) -> str:
 
 
 def add_domain_and_data_product(metadata: ometa_api.OpenMetadata) -> None:
-    """Create the Sales domain and the Shop analytics data product with the analytics tables."""
+    """Create the Sales domain with every table, and the Shop analytics data product."""
     domain = metadata.create_or_update(domain_request())
     metadata.create_or_update(data_product_request())
-    # A data product only accepts assets of its own domain
+    # Every table belongs to Sales, and a data product only accepts assets of its own domain
     domains = EntityReferenceList(root=[EntityReference(id=domain.id, type="domain")])
     assets = []
-    for fqn in content.DATA_PRODUCT_ASSETS:
+    for fqn in content.DOMAIN_ASSETS:
         table = get_table(metadata, fqn)
         metadata.patch_domain(entity=Table, source=table, domains=domains)
-        assets.append(EntityReference(id=table.id, type="table"))
+        if fqn in content.DATA_PRODUCT_ASSETS:
+            assets.append(EntityReference(id=table.id, type="table"))
     # Adding the same tables again changes nothing, so running the catalog again is fine
     metadata.add_assets_to_data_product(content.DATA_PRODUCT, assets)
 

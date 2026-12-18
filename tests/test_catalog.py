@@ -507,6 +507,8 @@ def test_contract_request_has_the_schema_and_the_owner_rule() -> None:
     table_id = Uuid(uuid.uuid4())
     request = catalog.contract_request(table_id)
     assert request.name.root == content.CONTRACT_NAME
+    assert request.entityStatus is not None
+    assert request.entityStatus.value == "Approved"
     assert request.entity.id == table_id
     assert request.entity.type == "table"
     assert request.schema_ is not None
@@ -579,13 +581,13 @@ def test_add_domain_and_data_product_creates_both_and_adds_the_analytics_tables(
     ]
 
 
-def test_add_domain_and_data_product_puts_its_tables_in_the_domain_first(
+def test_add_domain_and_data_product_puts_every_table_in_the_domain_first(
     fake_om: FakeOpenMetadata, om: OpenMetadata
 ) -> None:
-    """A data product only accepts assets of its own domain."""
+    """All five tables belong to Sales, and a data product only accepts assets of its own domain."""
     catalog.add_domain_and_data_product(om)
     patched = fake_om.named("patch_domain")
-    assert [fqn for fqn, _ in patched] == content.DATA_PRODUCT_ASSETS
+    assert [fqn for fqn, _ in patched] == content.DOMAIN_ASSETS
     for _, domains in patched:
         assert [(d.id.root, d.type) for d in domains.root] == [(fake_om.domain_id, "domain")]
     names = [call for call, _ in fake_om.calls]
