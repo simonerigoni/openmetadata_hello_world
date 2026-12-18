@@ -403,8 +403,23 @@ def set_owner(metadata: ometa_api.OpenMetadata) -> None:
         )
 
 
+def add_glossary_term_relations(
+    metadata: ometa_api.OpenMetadata, term_ids: dict[str, Uuid]
+) -> None:
+    """Link the glossary terms to each other, so Ontology Explorer shows the relationships."""
+    for source, relation_type, target in content.GLOSSARY_TERM_RELATIONS:
+        metadata.client.post(
+            f"/glossaryTerms/{term_ids[source].root}/relations",
+            json={
+                "term": {"id": str(term_ids[target].root), "type": "glossaryTerm"},
+                "relationType": relation_type,
+            },
+        )
+
+
 def add_glossary(metadata: ometa_api.OpenMetadata) -> None:
-    """Create the glossary and its terms, then link every term to the columns it describes."""
+    """Create the glossary and its terms, link every term to the columns it describes, and
+    link the terms to each other."""
     metadata.create_or_update(
         CreateGlossaryRequest(
             name=EntityName(content.GLOSSARY),
@@ -412,14 +427,16 @@ def add_glossary(metadata: ometa_api.OpenMetadata) -> None:
             description=Markdown(content.GLOSSARY_DESCRIPTION),
         )
     )
+    term_ids: dict[str, Uuid] = {}
     for term in content.GLOSSARY_TERMS:
-        metadata.create_or_update(
+        created = metadata.create_or_update(
             CreateGlossaryTermRequest(
                 glossary=FullyQualifiedEntityName(content.GLOSSARY),
                 name=EntityName(term.name),
                 description=Markdown(term.description),
             )
         )
+        term_ids[term.name] = created.id
         # One patch per table, with the columns of that table that the term describes
         for fqn, columns in term.columns.items():
             column_tags = [
@@ -427,6 +444,9 @@ def add_glossary(metadata: ometa_api.OpenMetadata) -> None:
                 for column in columns
             ]
             metadata.patch_column_tags(entity=get_table(metadata, fqn), column_tags=column_tags)
+    # The relations are added after all the terms are saved: saving a term again (a PUT)
+    # removes the relations it already has. Posting the same relation again changes nothing.
+    add_glossary_term_relations(metadata, term_ids)
 
 
 def add_lineage(metadata: ometa_api.OpenMetadata) -> None:
@@ -631,7 +651,10 @@ def run(url: str, email: str, password: str) -> dict[str, str]:
     set_owner(metadata)
     print(f"Set {content.OWNER_TEAM_DISPLAY_NAME} as owner of every table")
     add_glossary(metadata)
-    print(f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary and linked its terms to the columns")
+    print(
+        f"Added the {content.GLOSSARY_DISPLAY_NAME} glossary, linked its terms to the columns"
+        " and to each other"
+    )
     add_domain_and_data_product(metadata)
     add_lineage(metadata)
     print(

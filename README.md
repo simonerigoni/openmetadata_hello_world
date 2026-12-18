@@ -16,7 +16,7 @@ The catalog script:
 - **Tags the personal data**: `first_name`, `last_name`, `email` and `phone` of `customers` get the `PII.Sensitive` tag, which comes with OpenMetadata.
 - **Sets an owner**: it creates the `Data Team` team, which owns every table.
 - **Draws the lineage** from the shop tables to the analytics tables, down to the columns.
-- **Adds a glossary** with the business terms of the shop, like `Customer` and `Revenue`, and links every term to the columns it describes.
+- **Adds a glossary** with the business terms of the shop, like `Customer` and `Revenue`, links every term to the columns it describes, and links the terms to each other, so **Governance** > **Ontology Explorer** shows the relationships between them.
 - **Runs the profiler**, so OpenMetadata shows the statistics of every column.
 - **Adds data quality tests** and runs them: no null `customers.email`, unique `orders.order_id` and positive `orders.amount`.
 - **Adds a data contract** to `orders`, with the columns it promises and a rule that it has an owner, and validates it.
@@ -215,7 +215,7 @@ If Docker is not installed or not running, it stops straight away with a message
    - **Lineage** shows where the table comes from or goes to.
    - **Data Observability** > **Data Quality** has the tests and their results.
    - **Data Observability** > **Column Profile** has the statistics of every column, like the number of distinct values and of nulls.
-   - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Governance** > **Glossary** > **Shop** lists all the terms.
+   - The **Glossary Terms** column of the **Columns** tab shows the glossary terms of each column. **Governance** > **Glossary** > **Shop** lists all the terms. **Governance** > **Ontology Explorer** shows the terms and the relationships between them.
    - **Contract** of `orders` has the data contract and the result of its validation.
    - **Domains** at the top of every table shows `Sales`. **Marketplace** > **Data Products** > **Shop analytics** has the two analytics tables in its **Assets** tab.
    - The version at the top right of a table opens its version history.
@@ -239,7 +239,7 @@ Other useful commands:
 | `uv run python -m openmetadata_hello_world.config` | Prints the settings, without the passwords |
 | `uv run python -m openmetadata_hello_world.fake_data` | Prints the first fake customer, product and order |
 | `uv run python -m openmetadata_hello_world.databases` | Prints the connection URLs, without the passwords, and the columns of every table |
-| `uv run python -m openmetadata_hello_world.catalog_content` | Prints the tables, the lineage, the tests and the glossary terms that the catalog adds |
+| `uv run python -m openmetadata_hello_world.catalog_content` | Prints the tables, the lineage, the tests, the glossary terms and the relationships between the terms that the catalog adds |
 
 ### Troubleshooting
 
@@ -283,6 +283,10 @@ The column profile of `orders`, with the row count and the statistics of every c
 The `Shop` glossary with its five business terms:
 
 ![The Shop glossary in OpenMetadata](images/glossary.png)
+
+The Ontology Explorer, with the relationships between the glossary terms: `Country` and `Order` are related to `Customer`, `Product` is part of `Order`, and `Revenue` is calculated from `Order`:
+
+![The Ontology Explorer in OpenMetadata](images/ontology-explorer.png)
 
 The data contract of `orders`, with its columns and the result of the schema validation:
 

@@ -69,11 +69,16 @@ def test_python_dash_m_prints_the_content(capsys: pytest.CaptureFixture[str]) ->
     runpy.run_module("openmetadata_hello_world.catalog_content", run_name="__main__")
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == (
-        len(content.TABLE_DOCS) + len(content.LINEAGE) + 3 + len(content.GLOSSARY_TERMS)
+        len(content.TABLE_DOCS)
+        + len(content.LINEAGE)
+        + 3
+        + len(content.GLOSSARY_TERMS)
+        + len(content.GLOSSARY_TERM_RELATIONS)
     )
     assert f"{content.ORDERS} -> {content.DAILY_SALES}" in lines
     assert f"{content.ORDERS}: orders_amount_positive" in lines
     assert f"{content.GLOSSARY}.Revenue: The money paid for orders, in euro." in lines
+    assert f"{content.GLOSSARY}.Revenue calculatedFrom {content.GLOSSARY}.Order" in lines
 
 
 def test_glossary_terms_link_existing_columns() -> None:
@@ -98,3 +103,22 @@ def test_domain_holds_every_table_and_data_product_holds_the_analytics_tables() 
     assert set(content.DOMAIN_ASSETS) == set(TABLES)
     assert content.DATA_PRODUCT_ASSETS == [content.DAILY_SALES, content.CUSTOMER_STATS]
     assert content.DOMAIN and content.DATA_PRODUCT
+
+
+def test_glossary_term_relations_link_existing_terms() -> None:
+    names = {term.name for term in content.GLOSSARY_TERMS}
+    assert len(content.GLOSSARY_TERM_RELATIONS) == 4
+    assert content.GLOSSARY_TERM_RELATIONS == [
+        ("Country", "relatedTo", "Customer"),
+        ("Order", "relatedTo", "Customer"),
+        ("Product", "partOf", "Order"),
+        ("Revenue", "calculatedFrom", "Order"),
+    ]
+    linked = set()
+    for source, relation_type, target in content.GLOSSARY_TERM_RELATIONS:
+        assert source in names and target in names
+        assert source != target
+        assert relation_type in {"relatedTo", "partOf", "calculatedFrom"}
+        linked |= {source, target}
+    # Every term has a relation, so Ontology Explorer shows no isolated term
+    assert linked == names

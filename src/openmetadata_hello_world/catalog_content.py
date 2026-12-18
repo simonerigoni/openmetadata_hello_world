@@ -198,6 +198,19 @@ GLOSSARY_TERMS = [
 ]
 
 
+# Relationships between the glossary terms, shown in Governance > Ontology Explorer.
+# Each one is (source term, relation type, target term). The relation types are the ones built
+# into OpenMetadata: "relatedTo" goes both ways, "partOf" points from the part to the whole,
+# and "calculatedFrom" points from the result to what it is calculated from. OpenMetadata adds
+# the opposite relations itself, "hasPart" and "usedToCalculate".
+GLOSSARY_TERM_RELATIONS = [
+    ("Country", "relatedTo", "Customer"),
+    ("Order", "relatedTo", "Customer"),
+    ("Product", "partOf", "Order"),
+    ("Revenue", "calculatedFrom", "Order"),
+]
+
+
 # Data contract of the orders table: the columns it promises, and a rule that it has an owner.
 # The data types are the ones OpenMetadata reads from Postgres.
 CONTRACT_TABLE = ORDERS
@@ -248,3 +261,5 @@ if __name__ == "__main__":
             print(f"{fqn}: {test_case['name']}")
     for term in GLOSSARY_TERMS:
         print(f"{GLOSSARY}.{term.name}: {term.description}")
+    for source, relation_type, target in GLOSSARY_TERM_RELATIONS:
+        print(f"{GLOSSARY}.{source} {relation_type} {GLOSSARY}.{target}")

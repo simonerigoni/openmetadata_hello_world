@@ -12,6 +12,7 @@ from typing import Any, cast
 
 import pytest
 from metadata.generated.schema.api.data.createDataContract import CreateDataContractRequest
+from metadata.generated.schema.api.data.createGlossaryTerm import CreateGlossaryTermRequest
 from metadata.generated.schema.api.domains.createDomain import CreateDomainRequest
 from metadata.generated.schema.api.lineage.addLineage import AddLineageRequest
 from metadata.generated.schema.entity.applications.configuration.internal.searchIndexingAppConfig import (
@@ -68,7 +69,7 @@ class FakeOpenMetadata:
         self.domain_id = uuid.uuid4()
         # None means the validation returned no result
         self.contract_status: str | None = "Success"
-        self.client = FakeSearch()
+        self.client = FakeSearch(calls=self.calls)
 
     def get_by_name(self, entity: type, fqn: str, fields: list[str] | None = None) -> Any:
         if fqn in self.missing:
@@ -88,6 +89,9 @@ class FakeOpenMetadata:
             return SimpleNamespace(id=self.contract_id)
         if isinstance(data, CreateDomainRequest):
             return SimpleNamespace(id=self.domain_id)
+        if isinstance(data, CreateGlossaryTermRequest):
+            # Every glossary term gets its own id, like on the server
+            return SimpleNamespace(id=Uuid(uuid.uuid5(uuid.NAMESPACE_URL, data.name.root)))
         return SimpleNamespace(id=self.team_id)
 
     def validate_data_contract(self, data_contract_id: Any) -> Any:
@@ -451,6 +455,41 @@ def test_add_glossary_links_every_term_to_its_columns(
     assert {t.tag_label.source.value for t in tags} == {"Glossary"}
 
 
+def term_id(name: str) -> str:
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, name))
+
+
+def test_add_glossary_adds_the_relations_between_its_terms(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.add_glossary(om)
+    assert fake_om.client.posts == [
+        (
+            f"/glossaryTerms/{term_id(source)}/relations",
+            {
+                "term": {"id": term_id(target), "type": "glossaryTerm"},
+                "relationType": relation_type,
+            },
+        )
+        for source, relation_type, target in content.GLOSSARY_TERM_RELATIONS
+    ]
+
+
+def test_add_glossary_adds_the_relations_after_all_the_terms(
+    fake_om: FakeOpenMetadata, om: OpenMetadata
+) -> None:
+    catalog.add_glossary(om)
+    # Saving a term again removes its relations, so the relations come after the last term
+    steps = [
+        "term" if isinstance(args, CreateGlossaryTermRequest) else "relation"
+        for call, args in fake_om.calls
+        if isinstance(args, CreateGlossaryTermRequest) or call == "post"
+    ]
+    terms = len(content.GLOSSARY_TERMS)
+    relations = len(content.GLOSSARY_TERM_RELATIONS)
+    assert steps == ["term"] * terms + ["relation"] * relations
+
+
 def test_profiler_config_is_a_valid_workflow_config() -> None:
     from metadata.generated.schema.metadataIngestion.workflow import OpenMetadataWorkflowConfig
 
@@ -627,8 +666,10 @@ class FakeSearch:
     lineage, after some empty answers. It also records the search indexing runs it is asked for.
     """
 
-    def __init__(self, lag: int = 0) -> None:
+    def __init__(self, lag: int = 0, calls: list[tuple[str, Any]] | None = None) -> None:
         self.lag = lag
+        # The calls of the fake OpenMetadata, so posts are recorded in the same order
+        self.calls = calls if calls is not None else []
         self.queries: list[str] = []
         self.posts: list[tuple[str, Any]] = []
         self.client = self
@@ -653,6 +694,7 @@ class FakeSearch:
     def post(self, path: str, json: Any) -> None:
         # The server answers the trigger of an app with an empty body, which the SDK turns into None
         self.posts.append((path, json))
+        self.calls.append(("post", path))
 
 
 def service_edge(source: str, target: str) -> dict[str, Any]:
