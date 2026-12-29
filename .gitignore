@@ -6,7 +6,7 @@ temp/
 # A stray .env file, ignored so it is never committed by accident
 .env
 
-# Virtual enviroment
+# Virtual environment
 .venv/
 
 # Python compiled files
